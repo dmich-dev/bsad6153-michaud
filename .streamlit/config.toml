@@ -1,0 +1,3 @@
+[client]
+# Anonymous visitors get a generic error; private server logs retain diagnostics.
+showErrorDetails = "none"

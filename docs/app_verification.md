@@ -56,10 +56,18 @@ DELETE FROM public.catalog_entries WHERE false;
 -- SQLSTATE 42501: permission denied for table catalog_entries
 ```
 
-The probe could not match a row, and the transaction was rolled back unconditionally, including on unexpected success. A fresh read-only connection counted **773** rows afterward. `42501` shows a missing table privilege, not merely a read-only transaction error. The public app contains no DELETE. This proves the credential used in the local verification; repeat the identity/denial check through the actual deployed credential after Render exists.
+The probe could not match a row, and the transaction was rolled back unconditionally, including on unexpected success. A fresh read-only connection counted **773** rows afterward. `42501` shows a missing table privilege, not merely a read-only transaction error. The public app contains no DELETE. This proves the credential used in the local verification, not a write-denial test performed by the hosted service.
+
+## Local regression checks (assistant)
+
+The shortlist's initial order comes from exact SQL pricing. Interactive column headers sort the displayed strings, so the caption distinguishes header sorting from the initial ranking. An experimental browser numeric conversion lost precision and was not shipped. Synthetic regression cases cover a small positive price, two nearly equal prices, a large finite price, a real zero, and a missing price. The local Streamlit configuration hides unexpected exception details from visitors; the independent fixture still recorded the diagnostic in its local server log.
+
+## Public HTTPS check: November 29, 2026
+
+The assistant opened [catalog.dmich.dev](https://catalog.dmich.dev/) signed out after deployment of PR #6 revision `6d56daf596b1bd5e2937b538e01d20ceda2106ca` on Railway. Both views responded to the sampled-route filter and model selection. The browser's grid exports for `tencent/hy4-flash` matched separate Supabase SQL: **1,048,576** catalogue context tokens, **$0.070125** example workload cost, and **65,536** maximum output tokens on the named Tencent route. The displayed last successful sync was **2026-11-29 17:50:19 UTC**, matching the stored timestamp to the displayed second. This point-in-time check predates the new captions and repository error setting; it was not a student use or a write attempt from the hosted service.
 
 ## Limits of this verification
 
 A separate Chromium run at **16:57 UTC** opened the real Streamlit server on loopback in a fresh headless browser profile. It displayed the freshness banner, accepted the sampled-route filter and model selection, and showed `Tencent` and `65,536` in the route grid. The browser raised no page exceptions. The selected-route screenshot also visibly shows the catalogue cost `0.070125` and the two route prices. The server was stopped after capture; this was not a public visit.
 
-Streamlit AppTest exercised the default view, a changed shortlist filter and an actual model selection against live data. Separate synthetic checks exercised missing configuration, rejected identities/URLs, an unavailable database and recovery, no successful sync, stale/future times, empty results, bound model identifiers and unknown versus zero prices. These cases did not change Supabase data. The comparison is dated: later successful syncs can legitimately change the shortlist or prices, and each result can be cached for up to five minutes. DJ's own source checks and deployment verification are still open.
+Streamlit AppTest exercised the default view, a changed shortlist filter and an actual model selection against live data. Separate synthetic checks exercised missing configuration, rejected identities/URLs, an unavailable database and recovery, no successful sync, stale/future times, empty results, bound model identifiers and unknown versus zero prices. These cases did not change Supabase data. The comparison is dated: later successful syncs can legitimately change the shortlist or prices, and each result can be cached for up to five minutes. DJ's own checks and timed uses remain separate.

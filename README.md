@@ -2,7 +2,7 @@
 
 **Student:** David Michaud (DJ)
 **My decision:** Choose an AI model for coding or agent tasks, a decision I make daily.
-**Website:** Milestone 4 review branch. No verified public HTTPS address yet. The private catalogue preview is not the public deployment.
+**Website:** [catalog.dmich.dev](https://catalog.dmich.dev/), the live Milestone 4 peer-review site on Railway.
 
 This repository is one complete AI system, built over eight weeks: a real API, synced on a schedule into a
 PostgreSQL database, shown on a public website, with a chatbot and an agent that answer and act from your
@@ -68,7 +68,7 @@ every command before you approve it, and keep auto-approve off.
 
 ## Secrets: where each one lives
 
-| Secret | On your computer | On Render (website) | In GitHub Actions (sync) |
+| Secret | On your computer | Hosted website | In GitHub Actions (sync) |
 |---|---|---|---|
 | `DATABASE_URL` | private SQL administrator connection for provisioning only | **never** | `catalog-production` environment secret: **dedicated sync writer only; never the owner** |
 | `APP_DATABASE_URL` (read-only) | `.env` | environment setting | no |
@@ -80,15 +80,15 @@ every command before you approve it, and keep auto-approve off.
 
 ---
 
-## Deploying on Render (Week 4)
+## Milestone 4 website
 
 **Run locally:** In a project virtual environment, `python -m pip install -r requirements-app.txt`. Make only `APP_DATABASE_URL` available to the app using the private `app_reader` session-pooler URI; do not run it with the administrator or sync writer's environment. From the project root: `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`. The tested data source is the existing project database, not an embedded sample. The checked-in `db/supabase-root-2021.crt` is a public trust certificate, not a password.
 
 **Cache:** The planned cache lifetime is five minutes. The sync runs daily and the freshness target is 24 hours. A one-day cache could hide an entire successful update; querying the pooler on every widget interaction would repeat identical work. A five-minute cache bounds the normal visibility delay for a particular query after a committed update. The banner uses the most recent successful **sync**, not the time a visitor opened the page. See the code tour and direct database checks for the implementation.
 
-**Public release:** Confirm permitted display of the selected metadata before publishing; public API access and attribution do not, on their own, settle republication rights. Following review, release the approved app on `main`, then create a **Free web service** using `render.yaml`. Only `APP_DATABASE_URL` is requested as a secret. Do not copy a general-purpose `.env`, owner URL, writer URI, LLM API key, or private usage logs into Render. The platform provides `PORT`. Free web services can sleep after 15 minutes without traffic and take about a minute to wake ([Render documentation](https://render.com/docs/free)). A green health endpoint checks that Streamlit started, not that the catalogue can reach its database.
+**Current host:** Railway serves the `milestone-4` PR revision over HTTPS. The first visit after an idle period may take longer while the service starts. The website uses only the `APP_DATABASE_URL` reader secret in the host's environment. Do not copy a general-purpose `.env`, owner URL, writer URI, LLM API key, or private usage logs into the service. A green health endpoint checks that Streamlit started, not that the catalogue can reach its database. See [the live comparison](docs/app_verification.md#public-https-check-november-29-2026).
 
-**Domain:** Claim the student benefit if eligible. Record the actual renewal price and currency before accepting it. Add the custom domain in Render, then use **that service's** exact DNS targets at the registrar. A CNAME aliases a hostname to Render; an A record points a hostname at an IPv4 address; an ALIAS/ANAME can give an apex host a provider-managed target without using a conventional CNAME. Only add verification records if requested, and leave mail records alone. Once DNS and the certificate are ready, open the HTTPS site without credentials and verify both live views. Add the verified URL at the top of this README. If student approval is pending at the deadline, the instructor accepts the verified `onrender.com` URL with an actual pending-application screenshot; redact private education documents, identifiers and codes.
+**Domain and course scope:** `catalog.dmich.dev` is a subdomain; its CNAME points to the Railway service and its ownership TXT record verifies the domain. The parent domain and mail records are separate. The course prompt names Render and `main`; `render.yaml` remains available for that deployment path. This Railway PR deployment is not evidence of an approved hosting substitution or a deployment from `main`. See [review scope](docs/m4_release_scope.md) for attribution and display limits.
 
 ---
 

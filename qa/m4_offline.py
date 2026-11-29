@@ -38,6 +38,19 @@ class Isolated(unittest.TestCase):
 
 
 class Page(Isolated):
+    def test_about_explains_idle_start_without_naming_render(self):
+        page = view()
+        self.assertFalse(page.exception)
+        text = ' '.join(element.value for element in page.markdown)
+        self.assertIn('first visit after an idle period', text)
+        self.assertNotIn('Render', text)
+
+    def test_project_hides_unexpected_exception_details(self):
+        import subprocess
+        probe = [sys.executable, '-IB', '-c',
+                 "from streamlit import config; print(config.get_option('client.showErrorDetails'))"]
+        self.assertEqual(subprocess.check_output(probe, cwd=APP.parent, text=True).strip(), 'none')
+
     def test_unconfigured_is_public_friendly_and_independent_of_admin(self):
         with patch.dict(os.environ, {'DATABASE_URL':'synthetic-invalid-admin-value'}, clear=True):
             page = view()
@@ -81,6 +94,25 @@ class Freshness(Isolated):
 
 
 class Shortlist(Isolated):
+    def test_tables_preserve_exact_prices_and_source_ranking(self):
+        tiny = Decimal('1e-21')
+        close_a = Decimal('1.00000000000000001')
+        close_b = Decimal('1.00000000000000002')
+        huge = Decimal('1e310')
+        entries = [('example/two', 128000, tiny, close_a, Decimal('2')),
+                   ('example/ten', 1000000, huge, close_b, Decimal('10'))]
+        routes = [('Example', None, 'A', None, 128000, None, Decimal('0'), None),
+                  ('Example', None, 'B', None, 1000000, 65536, tiny, close_b)]
+        with patch.object(c, 'latest_sync', return_value=None), patch.object(c, 'shortlist', return_value=entries), patch.object(c, 'routes', return_value=routes):
+            page = view(); self.assertFalse(page.exception)
+        shortlist, route = [el.value for el in page.dataframe]
+        self.assertEqual(shortlist['Catalogue ID'].to_list(), ['example/two', 'example/ten'])
+        self.assertEqual(shortlist['Input / 1M'].to_list(), [format(tiny, 'f'), format(huge, 'f')])
+        self.assertEqual(shortlist['Output / 1M'].to_list(), [str(close_a), str(close_b)])
+        self.assertEqual(shortlist['Example cost'].to_list(), ['2', '10'])
+        self.assertEqual(route['Input / 1M'].to_list(), ['0', format(tiny, 'f')])
+        self.assertEqual(route['Output / 1M'].to_list(), ['Not listed', str(close_b)])
+
     def test_filter_changes_bound_sql_and_empty_result_message(self):
         calls=[]
         def rows(sql, params=()):
