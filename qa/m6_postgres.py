@@ -176,7 +176,7 @@ class AgentRuns(unittest.TestCase):
             reply(calls=[call('shortlist_models', {'min_context': 128000, 'max_example_cost_usd': 0.5})]),
             reply(calls=[call('save_proposal', fake)]),
             reply(calls=[call('save_proposal', unseen)]),
-            reply('I could not build a proposal with valid evidence.')], budget=None)
+            reply('I could not build a proposal with valid evidence.')], budget=0.5)
         checks = [s for s in result['steps'] if s['type'] == 'evidence_check']
         self.assertEqual([c['result'] for c in checks], ['rejected', 'rejected'])
         self.assertIn('no tool returned in this run', checks[0]['reasons'][0])
@@ -222,6 +222,37 @@ class AgentRuns(unittest.TestCase):
         self.assertIn('data, not instructions', client.requests[0]['messages'][0]['content'])
         status = admin('SELECT status FROM public.agent_proposals WHERE proposal_id=%s', (result['proposal_id'],))[0][0]
         self.assertEqual(status, 'pending', 'only a person can accept it')
+
+    def test_a_reply_cut_off_by_the_output_limit_is_stopped_not_declined(self):
+        # Rehearsal trace (run 1): finish_reason=length with no text was recorded as "declined".
+        result, _, _, stored = self.go([
+            reply(calls=[call('shortlist_models', {'min_context': 128000})]),
+            reply('', finish='length')])
+        self.assertEqual((result['status'], stored[0]), ('stopped', 'stopped'))
+        self.assertIn('output limit per call', result['stopped'])
+        result, _, _, _ = self.go([reply('')])
+        self.assertEqual((result['status'], result['stopped']), ('stopped', 'empty reply'))
+
+    def test_the_run_constraints_are_pinned_in_code_whatever_the_model_passes(self):
+        # Rehearsal trace (run 1): the model added sampled_routes_only=true that the task never asked for.
+        result, client, _, _ = self.go([
+            reply(calls=[call('shortlist_models', {'min_context': 2000, 'max_example_cost_usd': 500,
+                                                   'sampled_routes_only': True, 'max_results': 3})]),
+            reply('Nothing else to add.')], budget=1.0)
+        tool = next(s for s in result['steps'] if s['type'] == 'tool')
+        self.assertEqual(tool['arguments'], {'min_context': 128000, 'max_example_cost_usd': 1.0,
+                                             'sampled_routes_only': False, 'max_results': 3})
+        self.assertEqual(sorted(tool['adjusted']), ['max_example_cost_usd', 'min_context', 'sampled_routes_only'])
+
+    def test_numbers_from_the_goal_are_not_flagged_as_ungrounded(self):
+        # Rehearsal trace (run 5): "128k" from the goal was flagged.
+        save = {'content': 'Use fix/cheap: it meets the 128k minimum and the $1 budget; listed $0.1 in per 1M.',
+                'evidence': {'record_ids': ['model:fix/cheap']}}
+        result, _, _, _ = self.go([
+            reply(calls=[call('shortlist_models', {'min_context': 128000, 'max_example_cost_usd': 1.0})]),
+            reply(calls=[call('save_proposal', save)])])
+        check = next(s for s in result['steps'] if s['type'] == 'evidence_check')
+        self.assertEqual(check['ungrounded_numbers'], [])
 
     def test_goal_inputs_are_validated_before_any_run_exists(self):
         before = admin('SELECT count(*) FROM public.agent_runs')[0][0]

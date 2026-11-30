@@ -96,6 +96,26 @@ SAVE_SCHEMA = {"type": "function", "function": {
 TOOL_SCHEMAS = chat_tools.SCHEMAS + [SAVE_SCHEMA]
 
 
+def pin_constraints(raw_arguments, constraints):
+    """The run's constraints come from the person, not the model: overwrite them in shortlist_models calls.
+
+    Returns (json_arguments, names_changed). Other arguments (max_results) pass through for the tool to validate.
+    (Rehearsal trace, run 1: the model added sampled_routes_only=true that the task never asked for.)
+    """
+    try:
+        arguments = json.loads(raw_arguments or "{}")
+        if not isinstance(arguments, dict):
+            raise ValueError
+    except ValueError:
+        arguments = {}
+    pinned = {"min_context": constraints["min_context"],
+              "max_example_cost_usd": constraints["max_example_cost_usd"],
+              "sampled_routes_only": constraints["sampled_routes_only"]}
+    changed = sorted(k for k, v in pinned.items() if k not in arguments or arguments[k] != v)
+    arguments.update(pinned)
+    return json.dumps(arguments), changed
+
+
 def check_evidence(content, evidence, seen_ids, limits=LIMITS, exists=agent_db.missing_records):
     """Code-enforced rules for a proposal. Returns (record_ids, reasons); any reason means rejected."""
     reasons = []
@@ -188,7 +208,13 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
                  "tokens_in": tokens_in, "tokens_out": tokens_out,
                  "seconds": round(time.monotonic() - call_started, 2)})
             if not calls:
-                result["final_text"] = (message.content or "").strip()
+                text = (message.content or "").strip()
+                if choice.finish_reason == "length":
+                    # Cut off mid-reply: not a decision. (Rehearsal trace, run 1.)
+                    result["stopped"] = f"output limit per call ({limits.max_tokens_per_call} tokens)"
+                elif not text:
+                    result["stopped"] = "empty reply"
+                result["final_text"] = text
                 break
             messages.append({"role": "assistant", "content": message.content or "",
                              "tool_calls": [{"id": c.id, "type": "function",
@@ -202,8 +228,13 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
                 elif name == "save_proposal":
                     output = _save(call.function.arguments, run_id, state, constraints, limits, db, log, result)
                 else:
-                    step, output = chatbot._run_tool(name, call.function.arguments)
+                    raw, adjusted = call.function.arguments, []
+                    if name == "shortlist_models":
+                        raw, adjusted = pin_constraints(raw, constraints)
+                    step, output = chatbot._run_tool(name, raw)
                     step["step"] = step_number
+                    if adjusted:
+                        step["adjusted"] = adjusted
                     log(step)
                     if not step["error"]:
                         state["seen"].update(output.get("record_ids", []))
@@ -254,7 +285,7 @@ def _save(raw_arguments, run_id, state, constraints, limits, db, log, result):
         arguments = {}
     content, evidence = arguments.get("content"), arguments.get("evidence")
     ids, reasons = check_evidence(content, evidence, state["seen"], limits, db.missing_records)
-    ungrounded = chatbot.ungrounded_numbers(content or "", state["outputs"])
+    ungrounded = chatbot.ungrounded_numbers(content or "", state["outputs"], question=result["goal"])
     if reasons:
         log({"type": "evidence_check", "result": "rejected", "reasons": reasons, "cited": ids[:30]})
         return {"error": "Proposal rejected by the evidence check: " + "; ".join(reasons)
