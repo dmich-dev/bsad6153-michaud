@@ -93,25 +93,52 @@ class Freshness(Isolated):
                 page.run(); self.assertEqual(source.call_count,1)
 
 
+def numbers(series):
+    """Grid values as plain Python numbers; a missing value becomes None."""
+    return [None if v is None or v != v else v for v in series.astype(object).to_list()]
+
+
+def column_help(element):
+    import json
+    columns = json.loads(element.proto.columns)
+    return {name: spec.get('help', '') for name, spec in columns.items() if not name.startswith('_')}
+
+
 class Shortlist(Isolated):
-    def test_tables_preserve_exact_prices_and_source_ranking(self):
-        tiny = Decimal('1e-21')
-        close_a = Decimal('1.00000000000000001')
-        close_b = Decimal('1.00000000000000002')
-        huge = Decimal('1e310')
-        entries = [('example/two', 128000, tiny, close_a, Decimal('2')),
-                   ('example/ten', 1000000, huge, close_b, Decimal('10'))]
+    def test_prices_and_tokens_sort_as_numbers_in_source_order(self):
+        # Partner review (PR #6): text prices sorted "10" before "2". Grid cells must be numbers.
+        entries = [('example/two', 128000, Decimal('0.004'), Decimal('2.5'), Decimal('2')),
+                   ('example/ten', 1000000, Decimal('10'), Decimal('0.070125'), Decimal('10'))]
         routes = [('Example', None, 'A', None, 128000, None, Decimal('0'), None),
-                  ('Example', None, 'B', None, 1000000, 65536, tiny, close_b)]
+                  ('Example', None, 'B', None, 1000000, 65536, Decimal('0.15'), Decimal('0.6'))]
         with patch.object(c, 'latest_sync', return_value=None), patch.object(c, 'shortlist', return_value=entries), patch.object(c, 'routes', return_value=routes):
             page = view(); self.assertFalse(page.exception)
         shortlist, route = [el.value for el in page.dataframe]
         self.assertEqual(shortlist['Catalogue ID'].to_list(), ['example/two', 'example/ten'])
-        self.assertEqual(shortlist['Input / 1M'].to_list(), [format(tiny, 'f'), format(huge, 'f')])
-        self.assertEqual(shortlist['Output / 1M'].to_list(), [str(close_a), str(close_b)])
-        self.assertEqual(shortlist['Example cost'].to_list(), ['2', '10'])
-        self.assertEqual(route['Input / 1M'].to_list(), ['0', format(tiny, 'f')])
-        self.assertEqual(route['Output / 1M'].to_list(), ['Not listed', str(close_b)])
+        self.assertEqual(numbers(shortlist['Context (tokens)']), [128000, 1000000])
+        self.assertEqual(numbers(shortlist['Input / 1M']), [0.004, 10.0])
+        self.assertEqual(numbers(shortlist['Output / 1M']), [2.5, 0.070125])
+        self.assertEqual(numbers(shortlist['Example cost']), [2.0, 10.0])
+        self.assertEqual(sorted(shortlist['Example cost'].to_list()), [2.0, 10.0], 'numeric, not "10" < "2"')
+        self.assertEqual(numbers(route['Input / 1M']), [0.0, 0.15], 'a listed zero stays zero')
+        self.assertEqual(numbers(route['Output / 1M']), [None, 0.6], 'an unlisted price stays missing, not zero')
+        self.assertEqual(numbers(route['Max output (tokens)']), [None, 65536])
+
+    def test_every_column_explains_itself(self):
+        # Partner review (PR #6): "Context (tokens)", "Max output" and "Tier" were unclear.
+        entries = [('example/one', 200000, Decimal('1'), Decimal('2'), Decimal('1.5'))]
+        routes = [('Example', 'tag', 'Route', 'standard', 200000, 4096, Decimal('1'), Decimal('2'))]
+        with patch.object(c, 'latest_sync', return_value=None), patch.object(c, 'shortlist', return_value=entries), patch.object(c, 'routes', return_value=routes):
+            page = view(); self.assertFalse(page.exception)
+        for grid in page.dataframe:
+            for name, text in column_help(grid).items():
+                with self.subTest(column=name):
+                    self.assertGreater(len(text), 20)
+        glossary = ' '.join(e.value for e in page.markdown).lower()
+        for term in ('context', 'max output', 'tier', 'per 1m', 'example cost'):
+            self.assertIn(term, glossary)
+        captions = ' '.join(e.value for e in page.caption).lower()
+        self.assertNotIn('alphabetical', captions)
 
     def test_filter_changes_bound_sql_and_empty_result_message(self):
         calls=[]
@@ -122,7 +149,7 @@ class Shortlist(Isolated):
             return []
         with patch.object(c,'_select', side_effect=rows):
             page=view(); self.assertFalse(page.exception); self.assertTrue(page.dataframe)
-            self.assertEqual(page.dataframe[0].value.iloc[0].tolist(),['sample/tool','180,000','0.000004','0.11','0.027504'])
+            self.assertEqual(numbers(page.dataframe[0].value.iloc[0]),['sample/tool',180000,0.000004,0.11,0.027504])
             page.selectbox(key='minimum').select(1000000).run()
             self.assertFalse(page.exception); self.assertFalse(page.dataframe)
             self.assertTrue(any('no entries' in x.value.lower() for x in page.info))
@@ -142,7 +169,7 @@ class Routes(Isolated):
         with patch.object(c,'_select',side_effect=rows):
             page=view(); self.assertFalse(page.exception); self.assertTrue(any('no matching route' in x.value.lower() for x in page.info))
             page.selectbox(key='model').select(chosen).run(); self.assertFalse(page.exception)
-            self.assertEqual(page.dataframe[1].value.iloc[0].tolist(),['Example Provider','Not listed','Route B','Not listed','200,000','Not listed','0','Not listed'])
+            self.assertEqual(numbers(page.dataframe[1].value.iloc[0]),['Example Provider','Not listed','Route B','Not listed',200000,None,0.0,None])
             self.assertTrue(any(p==(chosen,) and '%s' in q and chosen not in q for q,p in calls))
 
     def test_driver_exception_never_reaches_page_and_retry_works(self):

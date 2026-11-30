@@ -23,11 +23,45 @@ def sampled_routes(model):
     return catalogue.routes(model)
 
 
-def rate(value):
-    if value is None:
-        return "Not listed"
-    text = format(value, "f")
-    return text.rstrip("0").rstrip(".") if "." in text else text
+def price(value):
+    """USD per 1M tokens as a number so column sorting is numeric; None stays missing (not zero)."""
+    return None if value is None else float(value)
+
+
+TOKENS = "localized"
+USD = "plain"
+HELP = {
+    "Catalogue ID": "OpenRouter's ID for the model listing: the maker, a slash, then the model name.",
+    "Context (tokens)": "How many tokens (roughly ¾ of a word each) the model can read in one request, "
+                        "counting your prompt, files and the reply. Bigger fits more code at once.",
+    "Input / 1M": "Listed base price in US dollars for 1 million tokens you send to the model.",
+    "Output / 1M": "Listed base price in US dollars for 1 million tokens the model writes back.",
+    "Example cost": "US dollars for an example workload: 1 million input tokens plus 250,000 output "
+                    "tokens, spread across many requests. Used to rank the list.",
+    "Provider": "The company that runs this copy of the model and bills for it.",
+    "Tag": "OpenRouter's short label for this provider route, often a hardware or precision variant.",
+    "Route name": "The provider's own name for this offering of the model.",
+    "Tier": "The provider's service level for this route (for example standard or priority), when listed.",
+    "Max output (tokens)": "The most tokens this route will write in a single reply.",
+}
+GLOSSARY = """
+- **Context (tokens):** how much text the model can read in one request, counting your prompt, files and its reply. A token is roughly ¾ of a word.
+- **Input / 1M and Output / 1M:** listed base prices in US dollars per 1M tokens sent to the model and written by it.
+- **Example cost:** the price of 1M input tokens plus 250,000 output tokens, used to rank the shortlist.
+- **Max output (tokens):** the longest single reply a route allows.
+- **Tier:** the provider's service level for the route, when it lists one.
+- A blank price or limit means the source did not list it. It is not zero.
+"""
+
+
+def columns(names, numeric):
+    config = {}
+    for name in names:
+        if name in numeric:
+            config[name] = st.column_config.NumberColumn(name, help=HELP[name], format=numeric[name])
+        else:
+            config[name] = st.column_config.TextColumn(name, help=HELP[name])
+    return config
 
 
 def show_shortlist():
@@ -42,17 +76,20 @@ def show_shortlist():
         st.info("No entries match these filters. Try a lower context minimum or uncheck the route filter.")
         return []
     st.caption("The initial ranking shows up to 20 lowest-cost entries; ties use catalogue ID. "
-               "Prices are exact USD text. Column-header sorting is alphabetical, not a price ranking.")
-    st.dataframe([{"Catalogue ID": model, "Context (tokens)": f"{context:,}",
-                   "Input / 1M": rate(prompt), "Output / 1M": rate(completion), "Example cost": rate(cost)}
-                  for model, context, prompt, completion, cost in rows], hide_index=True)
+               "Click a column header to sort; prices and token limits sort as numbers. "
+               "Hover over a header for its meaning.")
+    names = ("Catalogue ID", "Context (tokens)", "Input / 1M", "Output / 1M", "Example cost")
+    st.dataframe([dict(zip(names, (model, context, price(prompt), price(completion), price(cost))))
+                  for model, context, prompt, completion, cost in rows], hide_index=True,
+                 column_config=columns(names, {"Context (tokens)": TOKENS, "Input / 1M": USD,
+                                               "Output / 1M": USD, "Example cost": USD}))
     return [row[0] for row in rows]
 
 
 def show_routes(models):
     st.header("Which provider routes advertise tools?")
     st.caption("These limits and base prices describe sampled routes, not the model's catalogue listing. "
-               "‘Not listed’ means unknown, not zero. Prices are USD per million tokens.")
+               "A blank price or limit means unknown, not zero. Prices are USD per million tokens.")
     if not models:
         st.info("A matching shortlist entry is needed before comparing routes.")
         return
@@ -62,11 +99,13 @@ def show_routes(models):
         st.info("No matching route in our sample. This does not mean the model has no providers. "
                 "Try the sampled-route filter above.")
         return
-    st.dataframe([{"Provider": provider, "Tag": tag or "Not listed", "Route name": name or "Not listed",
-                   "Tier": tier or "Not listed", "Context (tokens)": f"{ctx:,}" if ctx is not None else "Not listed",
-                   "Max output (tokens)": f"{cap:,}" if cap is not None else "Not listed",
-                   "Input / 1M": rate(prompt), "Output / 1M": rate(completion)}
-                  for provider, tag, name, tier, ctx, cap, prompt, completion in rows], hide_index=True)
+    names = ("Provider", "Tag", "Route name", "Tier", "Context (tokens)", "Max output (tokens)",
+             "Input / 1M", "Output / 1M")
+    st.dataframe([dict(zip(names, (provider, tag or "Not listed", name or "Not listed", tier or "Not listed",
+                                   ctx, cap, price(prompt), price(completion))))
+                  for provider, tag, name, tier, ctx, cap, prompt, completion in rows], hide_index=True,
+                 column_config=columns(names, {"Context (tokens)": TOKENS, "Max output (tokens)": TOKENS,
+                                               "Input / 1M": USD, "Output / 1M": USD}))
 
 
 def freshness_banner(checked):
@@ -95,6 +134,9 @@ try:
     show_routes(show_shortlist())
 except catalogue.CatalogueUnavailable:
     st.warning("The catalogue is unavailable right now. Please try again in a few minutes.")
+
+with st.expander("What do the columns mean?"):
+    st.markdown(GLOSSARY)
 
 with st.expander("About this catalogue"):
     st.markdown(

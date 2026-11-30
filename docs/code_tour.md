@@ -1,16 +1,16 @@
 # Code tour: from a filter to a displayed price
 
-AI-prepared tour for DJ to check. The line numbers below refer to the two source files linked here, not the starter. The last column is for DJ's own ✔ or ✘ and correction; a blank does not mean approved.
+AI-prepared tour for DJ to check. The line numbers below refer to the two source files linked here, not the starter. The `streamlit_app.py` rows were updated on November 30, 2026 after the partner-review fix (numeric sorting and column help); `catalogue.py` did not change. The last column is for DJ's own ✔ or ✘ and correction; a blank does not mean approved.
 
 ## [app/streamlit_app.py](../app/streamlit_app.py): what the visitor sees
 
 | Lines | Claim to check against the source | DJ's check |
 |---|---|---|
 | 8, 11–23 | The TTL is 300 seconds. There are three independent data caches: last successful check, shortlist by minimum context **and** sampled-route filter, and routes by selected model ID. On a hit the wrapper returns cached data without opening a connection. | |
-| 33–49 | Either filter feeds `ranked_entries` at line 40. The page states the workload, handles an empty shortlist and renders the returned rows in the initial SQL order. `rate` preserves decimal values as exact text without converting to floats; price-column header sorting therefore sorts text, not numeric values. | |
-| 52–69 | Line 59 selects a catalogue ID from the shortlist; line 60 requests its sampled routes. An empty shortlist and an entry without matching sampled routes have different messages. A missing route limit or rate is shown as “Not listed.” | |
-| 72–87, 93–95 | The banner runs before either result table. Its input is the stored successful finish time. On **each page run**, it converts that time to UTC and computes age against the clock, even if the timestamp came from cache. No success, a future time, or an age strictly over 24 hours gets a warning. This is not a continuously ticking clock in an idle tab. | |
-| 93–106 | The UI catches `CatalogueUnavailable` at 96–97, shows a fixed retry message and still renders About. This file reads no credential and opens no connection; lines 13, 18 and 23 call the data module, not PostgreSQL directly. About attributes the metadata to OpenRouter and explains sampling and cold starts. | |
+| 67–86 | Either filter feeds `ranked_entries` at line 74. The page states the workload, handles an empty shortlist and renders the returned rows in the initial SQL order. `price` (26–28) turns each decimal rate into a number, so clicking a price or context header sorts numerically; a missing rate stays blank rather than becoming zero. Lines 31–64 hold the column tooltips (`HELP`), the glossary text and the number formats. | |
+| 89–108 | Line 96 selects a catalogue ID from the shortlist; line 97 requests its sampled routes. An empty shortlist and an entry without matching sampled routes have different messages. A missing tag, route name or tier is shown as “Not listed”; a missing limit or price is left blank, and the caption says blank means unknown, not zero. | |
+| 111–126, 133 | The banner runs before either result table. Its input is the stored successful finish time. On **each page run**, it converts that time to UTC and computes age against the clock, even if the timestamp came from cache. No success, a future time, or an age strictly over 24 hours gets a warning. This is not a continuously ticking clock in an idle tab. | |
+| 129–148 | The UI catches `CatalogueUnavailable` at 135–136, shows a fixed retry message and still renders the glossary (138–139) and About (141–148). This file reads no credential and opens no connection; lines 13, 18 and 23 call the data module, not PostgreSQL directly. About attributes the metadata to OpenRouter and explains sampling and cold starts. | |
 
 ## [app/catalogue.py](../app/catalogue.py): what can reach PostgreSQL
 
