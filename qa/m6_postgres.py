@@ -261,6 +261,19 @@ class AgentRuns(unittest.TestCase):
         check = next(s for s in result['steps'] if s['type'] == 'evidence_check')
         self.assertEqual(check['ungrounded_numbers'], [])
 
+    def test_runs_per_day_are_capped_from_the_database_not_the_session(self):
+        # Red team R13: repeated clicks (or a new browser session) could start unlimited runs.
+        count = admin("SELECT count(*) FROM public.agent_runs WHERE started_at > now() - interval '24 hours'")[0][0]
+        capped = agent.AgentLimits(max_runs_per_day=count)
+        with self.assertRaises(chatbot.ChatRefused) as refused:
+            agent.run(128000, 1.0, False, '', client=FakeClient([reply('x')]), provider=PROVIDER, limits=capped)
+        self.assertEqual(refused.exception.kind, 'run_cap')
+        self.assertEqual(admin('SELECT count(*) FROM public.agent_runs')[0][0], count, 'no run row was created')
+        allowed = agent.AgentLimits(max_runs_per_day=count + 1)
+        result = agent.run(128000, 1.0, False, '', client=FakeClient([reply('Nothing qualifies.')]),
+                           provider=PROVIDER, limits=allowed)
+        self.assertEqual(result['status'], 'declined')
+
     def test_goal_inputs_are_validated_before_any_run_exists(self):
         before = admin('SELECT count(*) FROM public.agent_runs')[0][0]
         for args in ((12345, 1.0, False, ''), (128000, -1, False, ''), (128000, 1.0, 'yes', ''),

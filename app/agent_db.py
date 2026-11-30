@@ -73,6 +73,11 @@ def _json(value):
     return json.dumps(value, default=str)
 
 
+def runs_in_last_day():
+    """Agent runs started in the last 24 hours, from every session (the per-day cap; red team R13)."""
+    return _run([("SELECT count(*) FROM public.agent_runs WHERE started_at > now() - interval '24 hours'", ())])[0]
+
+
 def start_run(goal):
     return _run([("INSERT INTO public.agent_runs (goal) VALUES (%s) RETURNING run_id", (goal,))])[0]
 

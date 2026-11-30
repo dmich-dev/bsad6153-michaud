@@ -30,6 +30,7 @@ class AgentLimits:
     max_cited_records: int = 30
     min_proposal_chars: int = 40
     max_proposal_chars: int = 4000
+    max_runs_per_day: int = 40          # all sessions, counted in agent_runs (red team R13)
 
 
 LIMITS = AgentLimits()
@@ -155,6 +156,9 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
             raise chatbot.ChatRefused("not_configured", "The agent's AI provider isn't configured on this deployment.")
         client = chatbot._client(provider)
     try:
+        if db.runs_in_last_day() >= limits.max_runs_per_day:
+            raise chatbot.ChatRefused("run_cap", f"The agent has reached its limit of {limits.max_runs_per_day} runs "
+                                                 "in 24 hours. Existing proposals can still be reviewed.")
         run_id = db.start_run(goal)
     except db.AgentDatabaseUnavailable:
         raise chatbot.ChatRefused("agent_db", "The agent's database connection isn't available.") from None
