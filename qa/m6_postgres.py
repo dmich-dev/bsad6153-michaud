@@ -18,6 +18,11 @@ import prove_m6_permissions as proof  # noqa: E402
 import shortlist_agent as agent  # noqa: E402
 from m5_offline import FakeClient, reply  # noqa: E402
 from pg_local import LocalPostgres  # noqa: E402
+import streamlit as st  # noqa: E402
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+APP_FILE = QA.parent / 'app' / 'streamlit_app.py'
+PASSWORD = 'synthetic-owner-password-for-tests'
 
 PROVIDER = chatbot.Provider(base_url='https://example.invalid/v1', api_key='synthetic', model='fake-model',
                             price_in_per_m=1.0, price_out_per_m=2.0)
@@ -263,6 +268,60 @@ class AgentRuns(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(agent.GoalRejected):
                 agent.run(*args, client=FakeClient([reply('x')]), provider=PROVIDER)
         self.assertEqual(admin('SELECT count(*) FROM public.agent_runs')[0][0], before)
+
+
+class AgentPage(unittest.TestCase):
+    """The Agent tab end to end in Streamlit's test runner, against the local database."""
+
+    def setUp(self):
+        st.cache_data.clear()
+        env = patch.dict(os.environ, {'APP_PASSWORD': PASSWORD, 'LLM_API_KEY': 'synthetic', 'LLM_MODEL': 'fake-model',
+                                      'LLM_BASE_URL': 'https://example.invalid/v1'})
+        env.start()
+        self.addCleanup(env.stop)
+        run = agent_db.start_run('UI test')
+        self.keep = agent_db.save_proposal(run, 'UI proposal to accept: fix/cheap.', {'record_ids': ['model:fix/cheap']})
+        self.drop = agent_db.save_proposal(run, 'UI proposal to reject: fix/big.', {'record_ids': ['model:fix/big']})
+
+    def signed_in(self):
+        page = AppTest.from_file(str(APP_FILE), default_timeout=30).run()
+        page.text_input(key='sign_in_password').input(PASSWORD)
+        page.button[0].click().run()
+        return page
+
+    def test_signed_out_visitors_see_no_proposals_or_controls(self):
+        page = AppTest.from_file(str(APP_FILE), default_timeout=30).run()
+        self.assertFalse(page.exception)
+        self.assertFalse([m for m in page.markdown if 'UI proposal to accept' in m.value])
+        self.assertFalse([b for b in page.button if b.label in ('Accept', 'Reject', 'Run agent')])
+
+    def test_reviewer_accepts_one_and_rejects_another_with_a_note(self):
+        page = self.signed_in()
+        self.assertFalse(page.exception)
+        self.assertTrue([m for m in page.markdown if 'UI proposal to accept' in m.value])
+        page.button(key=f'accept_{self.keep}').click().run()
+        page.text_input(key=f'note_{self.drop}').input('Too expensive for this task')
+        page.button(key=f'reject_{self.drop}').click().run()
+        self.assertFalse(page.exception)
+        rows = dict((r[0], r[1:]) for r in admin(
+            'SELECT proposal_id, status, reviewer_note, reviewed_at IS NOT NULL FROM public.agent_proposals '
+            'WHERE proposal_id = ANY(%s)', ([self.keep, self.drop],)))
+        self.assertEqual(rows[self.keep], ('accepted', None, True))
+        self.assertEqual(rows[self.drop], ('rejected', 'Too expensive for this task', True))
+
+    def test_run_agent_button_shows_progress_and_saves_a_pending_proposal(self):
+        save = {'content': 'Use fix/cheap: 131,072 context, $0.1 in and $0.4 out per 1M, example cost $0.2.',
+                'evidence': {'record_ids': ['model:fix/cheap']}}
+        fake = FakeClient([reply(calls=[call('shortlist_models', {})]), reply(calls=[call('save_proposal', save)])])
+        with patch.object(chatbot, '_client', return_value=fake):
+            page = self.signed_in()
+            next(b for b in page.button if b.label == 'Run agent').click().run()
+        self.assertFalse(page.exception)
+        newest = admin('SELECT p.status, r.status, jsonb_array_length(r.steps) FROM public.agent_proposals p '
+                       'JOIN public.agent_runs r USING (run_id) ORDER BY p.proposal_id DESC LIMIT 1')[0]
+        self.assertEqual(newest[:2], ('pending', 'proposed'))
+        self.assertGreater(newest[2], 4)
+        self.assertIn('saved for review', str(page._tree))
 
 
 if __name__ == '__main__':
