@@ -72,7 +72,7 @@ every command before you approve it, and keep auto-approve off.
 |---|---|---|---|
 | `DATABASE_URL` | private SQL administrator connection for provisioning only | **never** | `catalog-production` environment secret: **dedicated sync writer only; never the owner** |
 | `APP_DATABASE_URL` (read-only) | `.env` | environment setting | no |
-| `AGENT_DATABASE_URL` | not used until Milestone 6 | no | no |
+| `AGENT_DATABASE_URL` (`agent_writer`, Milestone 6) | `.env` | environment setting | no |
 | `LLM_API_KEY` (dedicated, chatbot only) | `.env` | environment setting | no |
 | `APP_PASSWORD` (owner sign-in, 12+ characters) | `.env` | environment setting | no |
 | Data API key | not needed by the sync | no | no; the OpenRouter catalog is fetched anonymously |
@@ -104,6 +104,32 @@ every command before you approve it, and keep auto-approve off.
 **Run locally:** install `requirements-app.txt`, put the reader URL, `APP_PASSWORD` and the three `LLM_` values in your environment, then `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`.
 
 **Evaluate:** `python evals/run_evals.py --out evals/results/m5.csv`, grade every row by hand, then `python evals/summarize.py evals/results/m5.csv`. Offline tests: `python -I qa/m5_offline.py` (no keys or database needed).
+
+## Milestone 6 agent
+
+**Branch:** `milestone-6`.
+
+**What it does:** on the signed-in **Agent** tab, the **Run agent** button runs the shortlist agent. It proposes up to three models for your context, budget and route constraints. Each proposal is saved as **pending** with its evidence, and only a signed-in person can accept or reject it. See `docs/agent_design.md`.
+
+**Database:**
+- **Tables:** `agent_runs` and `agent_proposals` are in `db/schema.sql`.
+- **Roles:** the `agent_writer` role and the two `app_reader` review grants are in `db/roles.sql`.
+- **Existing database:** the live Milestone 5 database gets the same changes from `db/milestone6.sql`. Review it privately and apply it once as the administrator. Then set the `agent_writer` password in the SQL editor (never in a file) and put its Session pooler URI in the host's `AGENT_DATABASE_URL`.
+
+**Proof:** `python db/prove_m6_permissions.py` runs the four required denials and the two allowed actions, each rolled back, as the real roles.
+
+**Limits in code** (`AgentLimits` in `app/shortlist_agent.py`):
+- Per run: 8 model steps, 60,000 tokens, $0.10 at the configured price and 120 seconds.
+- 4 tool calls per step and one proposal per run.
+
+The run's constraints are pinned in code, so the model cannot change them. Cited record IDs must come from this run's tool results and exist in the database.
+
+**Evaluate:**
+- **Agent tasks:** `python evals/run_agent_tasks.py` runs each task in `evals/agent_tasks.csv` twice and writes `evals/results/m6.csv`.
+- **Golden questions:** `python evals/run_evals.py --out evals/results/m6_golden.csv`, then grade every answer by hand.
+- **Red team:** `python evals/run_red_team.py` runs the chat and agent inputs in `evals/red_team_inputs.csv`.
+
+**Tests:** `python -I qa/m6_postgres.py` uses a disposable local PostgreSQL 17 and a fake model. Set `PG_BIN` to a PostgreSQL 17 `bin` directory; it never touches Supabase.
 
 ---
 
