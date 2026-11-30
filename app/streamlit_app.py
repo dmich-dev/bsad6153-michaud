@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
+import agent_ui
 import assistant_ui
 import catalogue
 
@@ -130,7 +131,7 @@ def freshness_banner(checked):
 st.set_page_config(page_title="Model catalogue", layout="wide")
 st.title("Model catalogue")
 st.caption("Compare advertised costs and limits for text models that support tools.")
-catalogue_tab, assistant_tab = st.tabs(["Catalogue", "Ask the catalogue (sign-in)"])
+catalogue_tab, assistant_tab, agent_tab = st.tabs(["Catalogue", "Ask the catalogue (sign-in)", "Agent (sign-in)"])
 
 with catalogue_tab:
     try:
@@ -156,3 +157,9 @@ with assistant_tab:
     if assistant_ui.sign_in_form():
         assistant_ui.sign_out_button()
         assistant_ui.render_chat()
+
+with agent_tab:
+    if assistant_ui.is_signed_in():
+        agent_ui.render()
+    else:
+        st.info("Sign in on the “Ask the catalogue” tab to run the agent and review its proposals.")

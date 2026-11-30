@@ -89,3 +89,59 @@ def routes(model):
 
 def latest_sync():
     return _select("SELECT max(finished_at) FROM public.sync_runs WHERE status = %s", ("success",))[0][0]
+
+
+# --- Milestone 6: the signed-in reviewer reads agent output and accepts or rejects proposals ---
+
+PROPOSALS = """
+SELECT p.proposal_id, p.run_id, p.created_at, p.status, p.content, p.evidence, p.reviewed_at,
+       p.reviewer_note, r.goal, r.status, r.steps, r.tokens_in, r.tokens_out, r.cost_usd
+FROM public.agent_proposals AS p JOIN public.agent_runs AS r USING (run_id)
+ORDER BY p.proposal_id DESC
+LIMIT %s
+"""
+
+
+def proposals(limit=10):
+    return _select(PROPOSALS, (limit,))
+
+
+RUNS = """
+SELECT run_id, started_at, finished_at, status, goal, steps, tokens_in, tokens_out, cost_usd
+FROM public.agent_runs ORDER BY run_id DESC LIMIT %s
+"""
+
+
+def recent_runs(limit=10):
+    return _select(RUNS, (limit,))
+
+
+REVIEW = """
+UPDATE public.agent_proposals
+SET status = %s, reviewed_at = now(), reviewer_note = %s
+WHERE proposal_id = %s AND status = 'pending'
+RETURNING proposal_id, status, reviewed_at
+"""
+
+
+def review_proposal(proposal_id, decision, note):
+    """The app's only write: set a pending proposal's three review columns as app_reader.
+
+    Returns the updated row, or None if the proposal was not pending (already reviewed or absent).
+    """
+    if decision not in ("accepted", "rejected"):
+        raise ValueError("decision must be accepted or rejected")
+    if type(proposal_id) is not int or proposal_id < 1:
+        raise ValueError("proposal_id must be a positive integer")
+    note = (note or "").strip()[:1000] or None
+    try:
+        with psycopg.connect(**_reader_options()) as conn:
+            if not conn.pgconn.ssl_in_use:
+                raise CatalogueUnavailable()
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE")
+            conn.execute("SET LOCAL statement_timeout = '8s'")
+            if conn.execute("SELECT session_user, current_user").fetchone() != ("app_reader", "app_reader"):
+                raise CatalogueUnavailable()
+            return conn.execute(REVIEW, (decision, note, proposal_id)).fetchone()
+    except (psycopg.Error, ValueError, OSError):
+        raise CatalogueUnavailable() from None

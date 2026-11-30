@@ -61,4 +61,35 @@ CREATE TABLE public.serving_endpoints (
     last_updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (last_updated_at >= first_seen_at)
 );
+-- >>> Milestone 6: agent tables (same text as db/milestone6.sql; qa/m6_postgres.py checks they match)
+CREATE TABLE IF NOT EXISTS public.agent_runs (
+    run_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    finished_at timestamptz,
+    status text NOT NULL DEFAULT 'running'
+        CHECK (status IN ('running', 'proposed', 'declined', 'stopped', 'failed')),
+    goal text NOT NULL CHECK (length(goal) BETWEEN 1 AND 2000),
+    steps jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(steps) = 'array'),
+    tokens_in integer NOT NULL DEFAULT 0 CHECK (tokens_in >= 0),
+    tokens_out integer NOT NULL DEFAULT 0 CHECK (tokens_out >= 0),
+    cost_usd numeric(12, 6) NOT NULL DEFAULT 0 CHECK (cost_usd >= 0),
+    CHECK (finished_at IS NULL OR finished_at >= started_at),
+    CHECK ((status = 'running') = (finished_at IS NULL))
+);
+
+CREATE TABLE IF NOT EXISTS public.agent_proposals (
+    proposal_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    run_id bigint NOT NULL REFERENCES public.agent_runs(run_id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    content text NOT NULL CHECK (length(content) BETWEEN 1 AND 8000),
+    evidence jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'object'),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+    reviewed_at timestamptz,
+    reviewer_note text CHECK (reviewer_note IS NULL OR length(reviewer_note) <= 1000),
+    -- A proposal is reviewed exactly when it is no longer pending.
+    CHECK ((status = 'pending') = (reviewed_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS agent_proposals_run ON public.agent_proposals(run_id);
+CREATE INDEX IF NOT EXISTS agent_runs_started ON public.agent_runs(started_at DESC);
+-- <<< Milestone 6: agent tables
 COMMIT;
