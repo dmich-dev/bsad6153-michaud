@@ -25,7 +25,7 @@ class AgentLimits:
     max_cost_usd: float = 0.10         # at the configured price (a free tier counts $0)
     max_total_tokens: int = 60_000     # applies on a free tier too
     max_seconds: float = 120.0
-    max_tokens_per_call: int = 900
+    max_tokens_per_call: int = 2000    # 900 cut off every rehearsal run (reasoning tokens); see docs/eval_report.md
     max_tool_calls_per_step: int = 4
     max_cited_records: int = 30
     min_proposal_chars: int = 40

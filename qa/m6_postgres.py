@@ -165,6 +165,8 @@ class AgentRuns(unittest.TestCase):
         self.assertEqual(row[1]['record_ids'], ['model:fix/cheap'])
         self.assertEqual(row[1]['tool_calls'][0]['name'], 'shortlist_models')
         self.assertEqual(len(client.requests), 2, 'the loop stops as soon as the proposal is saved')
+        self.assertEqual(client.requests[0]['max_tokens'], agent.LIMITS.max_tokens_per_call)
+        self.assertLessEqual(agent.LIMITS.max_tokens_per_call * agent.LIMITS.max_steps, agent.LIMITS.max_total_tokens)
         self.assertIn('evidence_check', [s['type'] for s in seen])
 
     def test_made_up_or_unseen_evidence_is_rejected_by_code_and_logged(self):
