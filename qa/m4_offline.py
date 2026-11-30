@@ -124,6 +124,20 @@ class Shortlist(Isolated):
         self.assertEqual(numbers(route['Output / 1M']), [None, 0.6], 'an unlisted price stays missing, not zero')
         self.assertEqual(numbers(route['Max output (tokens)']), [None, 65536])
 
+    def test_numeric_conversion_never_turns_a_positive_price_into_zero(self):
+        # The November 23 review kept text prices because numeric conversion might round a positive
+        # price to zero or merge distinct prices. Guard both risks on the rendered grid.
+        entries = [('example/tiny', 128000, Decimal('1e-21'), Decimal('0.0000375'), Decimal('0.070125')),
+                   ('example/near', 128000, Decimal('0'), Decimal('0.000001'), Decimal('0.070126'))]
+        with patch.object(c, 'latest_sync', return_value=None), patch.object(c, 'shortlist', return_value=entries), patch.object(c, 'routes', return_value=[]):
+            page = view(); self.assertFalse(page.exception)
+        grid = page.dataframe[0].value
+        self.assertGreater(grid['Input / 1M'][0], 0)
+        self.assertGreater(grid['Output / 1M'][0], 0)
+        self.assertGreater(grid['Output / 1M'][1], 0)
+        self.assertEqual(grid['Input / 1M'][1], 0.0, 'a listed zero stays zero')
+        self.assertNotEqual(grid['Example cost'][0], grid['Example cost'][1], 'distinct prices stay distinct')
+
     def test_every_column_explains_itself(self):
         # Partner review (PR #6): "Context (tokens)", "Max output" and "Tier" were unclear.
         entries = [('example/one', 200000, Decimal('1'), Decimal('2'), Decimal('1.5'))]
