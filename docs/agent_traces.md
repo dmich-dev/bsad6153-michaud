@@ -13,7 +13,8 @@
 |---|---|---|---|
 | 1 | `b989527` | 1–5, each task once | 1 proposal (A5) and 4 "declined". 3 of those 4 were really replies cut off by the output limit |
 | 2 | `a6e72d6` (trace fixes) | 6–15, each task twice | All 10 correctly recorded as **stopped: output limit per call (900 tokens)** |
-| 3 | `d74c8e7` (limit raised to 2,000) | 16–25 | *(filled in from `rehearsal-local-qwen4b-r3-limit2000.csv`)* |
+| 3 | `d74c8e7` (limit raised to 2,000) | 16–25 | **7 of 10 passed**: A1, A2 and A3 both times, A5 once. 3 timed out at the client's fixed 40 s per call |
+| 4 | `89bdaf5` (each call bounded by the run's remaining time) | A4 and A5 twice | *pending* |
 
 ## The annotated trace: run 1 (task A1, before the change)
 
@@ -44,6 +45,8 @@ Two commits, both shown with traces before and after.
 
 2. **`d74c8e7`: per-call output limit 900 → 2,000 tokens.** All 10 round-2 runs stopped at the 900-token cap, the most common failure cause. The run-level limits (8 steps, 60,000 tokens, $0.10, 120 s) still bound every run.
 
-   **After:** *round 3 trace goes here.*
+   **After (run 16, same task A1, same model):** `shortlist_models` returned 3 rows, three route checks returned 0 rows, then a freshness check. Step 3 wrote 1,184 tokens in 30.9 s and called `save_proposal`. The evidence check passed, and the proposal was saved as **pending** (45.7 s in total, $0). Every mechanical check against the reference SQL passed.
+
+3. **`89bdaf5`: the next problem the traces showed.** Runs 22, 23 and 25 failed exactly 40 s into a model call. That is the client's fixed request timeout, and those runs were recorded as `unreachable` although the model server was up. Each call is now bounded by the run's remaining time, and a timeout is recorded as a timeout.
 
 *DJ: in your own words, which of these changes are you proudest of, and why? This goes in the screencast too.*
