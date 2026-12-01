@@ -14,7 +14,7 @@
 | 1 | `b989527` | 1–5, each task once | 1 proposal (A5) and 4 "declined". 3 of those 4 were really replies cut off by the output limit |
 | 2 | `a6e72d6` (trace fixes) | 6–15, each task twice | All 10 correctly recorded as **stopped: output limit per call (900 tokens)** |
 | 3 | `d74c8e7` (limit raised to 2,000) | 16–25 | **7 of 10 passed**: A1, A2 and A3 both times, A5 once. 3 timed out at the client's fixed 40 s per call |
-| 4 | `89bdaf5` (each call bounded by the run's remaining time) | A4 and A5 twice | *pending* |
+| 4 | `89bdaf5` (each call bounded by the run's remaining time) | 26–29 | A4 passed both times with no timeouts. A5 stopped both times at the 2,000-token per-call limit (still open) |
 
 ## The annotated trace: run 1 (task A1, before the change)
 
