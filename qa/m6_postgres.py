@@ -17,6 +17,8 @@ import chatbot  # noqa: E402
 import prove_m6_permissions as proof  # noqa: E402
 import shortlist_agent as agent  # noqa: E402
 from m5_offline import FakeClient, reply  # noqa: E402
+import httpx2 as httpx  # noqa: E402  (the httpx package this openai version uses, as in m5_offline)
+import openai  # noqa: E402
 from pg_local import LocalPostgres  # noqa: E402
 import streamlit as st  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
@@ -273,6 +275,20 @@ class AgentRuns(unittest.TestCase):
         result = agent.run(128000, 1.0, False, '', client=FakeClient([reply('Nothing qualifies.')]),
                            provider=PROVIDER, limits=allowed)
         self.assertEqual(result['status'], 'declined')
+
+    def test_each_call_gets_the_runs_remaining_time_and_a_timeout_is_labelled(self):
+        # Rehearsal round 3 (runs 22, 23, 25): a slow 2,000-token call hit the client's fixed 40 s timeout
+        # and was recorded as "unreachable" although the model server was up.
+        result, client, _, _ = self.go([reply(calls=[call('shortlist_models', {})]), reply('Nothing qualifies.')])
+        timeouts = [r['timeout'] for r in client.requests]
+        self.assertTrue(all(0 < t <= agent.LIMITS.max_seconds for t in timeouts), timeouts)
+        self.assertGreater(timeouts[0], 40, 'the run limit, not a fixed 40 s, bounds a call')
+        self.assertLessEqual(timeouts[1], timeouts[0])
+        timed_out = openai.APITimeoutError(request=httpx.Request('POST', 'https://example.invalid'))
+        result, _, _, stored = self.go([timed_out])
+        self.assertEqual((result['status'], stored[0]), ('stopped', 'stopped'))
+        self.assertTrue(result['stopped'].startswith('time limit'), result['stopped'])
+        self.assertIn('timeout', [s.get('kind') for s in result['steps'] if s['type'] == 'provider_error'])
 
     def test_goal_inputs_are_validated_before_any_run_exists(self):
         before = admin('SELECT count(*) FROM public.agent_runs')[0][0]

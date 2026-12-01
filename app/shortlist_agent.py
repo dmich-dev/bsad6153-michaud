@@ -192,10 +192,16 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
             if result["stopped"]:
                 break
             call_started = time.monotonic()
+            # The run's remaining time bounds each call, not the client's fixed 40 s (rehearsal runs 22, 23, 25).
+            remaining = max(1.0, limits.max_seconds - (call_started - started))
             try:
                 response = client.chat.completions.create(
                     model=provider.model, messages=messages, max_tokens=limits.max_tokens_per_call,
-                    temperature=0, tools=TOOL_SCHEMAS)  # type: ignore[arg-type]
+                    temperature=0, tools=TOOL_SCHEMAS, timeout=round(remaining, 1))  # type: ignore[arg-type]
+            except openai.APITimeoutError:
+                log({"type": "provider_error", "kind": "timeout", "timeout_seconds": round(remaining, 1)})
+                result["stopped"] = f"time limit ({limits.max_seconds:g} s) reached during a model call"
+                break
             except openai.OpenAIError as error:
                 refusal = chatbot._provider_error(error)
                 log({"type": "provider_error", "kind": refusal.kind})
