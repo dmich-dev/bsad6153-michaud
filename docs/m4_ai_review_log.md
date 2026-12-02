@@ -13,3 +13,9 @@ Independent review caught that converting decimal prices for interactive numeric
 **Ungrounded comparison.** A fresh, signed-out ChatGPT chat received exactly five questions from the frozen CSV, without files or project data. The five replies were checked against their captured text. The assistant verified four answers against the read-only database; the fifth required declining because the historical price data do not exist in the catalogue. See [Part F](../evals/ungrounded_baseline.md). The counts from the seven-day SQL query include successful syncs of any trigger type. They are not evidence of a GitHub-scheduled run.
 
 **Decide.** Assistant change: removed the starter's requests for an LLM credential and password. Neither belongs on a public read-only Week 4 metadata catalogue. Quantities derived from metadata do not establish coding quality or measured time saved. The student's own acceptance, corrections and reasons remain for the student's review; no boxes have been checked on their behalf. Record the partner's real comment and the actual response separately after review.
+
+**Changed after DJ's live use (December 1).** Two changes followed DJ's live use of the deployed site:
+- **Rank choice.** The shortlist only ranked cheapest-first, so no frontier model could appear, and "highest price" surfaced older legacy-priced models. The shortlist now has a "Rank by" choice: lowest cost, newest from major labs, highest cost, newest overall or largest context. The ORDER BY comes from a fixed map in code, and lab names travel as a parameter.
+- **Hidden duplicates.** Batch-only copies and `~latest` aliases are now hidden by default, behind a checkbox. They were 129 of 793 entries and duplicated other listings.
+
+Tests were written first in `qa/m4_offline.py`. The code tour line numbers were refreshed the same day.
