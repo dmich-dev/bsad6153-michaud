@@ -95,7 +95,7 @@ every command before you approve it, and keep auto-approve off.
 
 **Who can use it:** only a signed-in owner or instructor. Signed-out visitors see the catalogue tables and a sign-in box, never the chat. Ask DJ privately for the password; it is never in this repository.
 
-**Provider:** any OpenAI-compatible API, set with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` in the host's environment settings (Groq's free tier is the default base URL). The key is read on the server only and never sent to the page.
+**Provider:** OpenRouter (`https://openrouter.ai/api/v1`, OpenAI-compatible) with model `openai/gpt-4.1-mini`, listed at $0.40 input and $1.60 output per 1M tokens on Dec 1, 2026. Set `LLM_API_KEY`, `LLM_MODEL=openai/gpt-4.1-mini`, `LLM_PRICE_IN_PER_M=0.40` and `LLM_PRICE_OUT_PER_M=1.60` in the host's environment settings; `LLM_BASE_URL` is needed only for a different OpenAI-compatible provider. A non-reasoning model was chosen so hidden reasoning can't use up the per-call output limit. The key is read on the server only and never sent to the page.
 
 **Tools:** five read-only tools in `app/chat_tools.py`, each a fixed parameterized query as `app_reader`. The model never writes SQL. See `docs/chatbot_rules.md` for the rules, the never list and what enforces each one.
 

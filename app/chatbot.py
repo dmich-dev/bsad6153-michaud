@@ -32,7 +32,7 @@ class Limits:
 
 
 LIMITS = Limits()
-DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"  # DJ's provider (Dec 1, 2026); any OpenAI-compatible URL works
 
 
 @dataclass(frozen=True)

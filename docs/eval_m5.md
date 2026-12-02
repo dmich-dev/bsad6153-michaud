@@ -4,7 +4,7 @@
 
 ## How to run it
 
-From the project root, with the reader URL, `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` if not Groq) in the environment:
+From the project root, with the reader URL, `LLM_API_KEY`, `LLM_MODEL` (and `LLM_BASE_URL` if not OpenRouter) in the environment:
 
 ```
 python evals/run_evals.py --out evals/results/m5.csv --pause 20

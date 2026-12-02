@@ -7,7 +7,7 @@ For each question it records the answer, tool calls, tokens, cost and time, then
 question's reference_sql as app_reader (read-only) and records the correct result next to it.
 The grade and grade_reason columns are left blank: DJ grades every answer by hand.
 On a free tier it pauses between questions and retries with backoff when rate-limited.
-Needs APP_DATABASE_URL (reader) and LLM_API_KEY / LLM_MODEL (and LLM_BASE_URL if not Groq).
+Needs APP_DATABASE_URL (reader) and LLM_API_KEY / LLM_MODEL (and LLM_BASE_URL if not OpenRouter).
 """
 import argparse
 import csv
@@ -91,7 +91,7 @@ def main(argv=None):
         questions = [q for q in questions if q["id"] in wanted]
     provider = chatbot.Provider.from_env()
     if not provider.configured:
-        sys.exit("Set LLM_API_KEY and LLM_MODEL (and LLM_BASE_URL if not Groq) first.")
+        sys.exit("Set LLM_API_KEY and LLM_MODEL (and LLM_BASE_URL if not OpenRouter) first.")
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
