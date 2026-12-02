@@ -14,8 +14,8 @@ def last_check():
 
 
 @st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
-def ranked_entries(minimum, sampled, order="cheapest"):
-    return catalogue.shortlist(minimum, sampled, order)
+def ranked_entries(minimum, sampled, order="cheapest", hide_variants=True, major_labs=False):
+    return catalogue.shortlist(minimum, sampled, order, hide_variants, major_labs)
 
 
 @st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
@@ -64,25 +64,30 @@ def columns(names, numeric):
     return config
 
 
-RANKS = {   # label -> catalogue.SHORTLIST_ORDER key
-    "Lowest example cost": "cheapest",
-    "Highest example cost": "highest_price",
-    "Newest in the catalogue": "newest",
-    "Largest context": "largest_context",
+RANKS = {   # label -> (catalogue.SHORTLIST_ORDER key, major labs only)
+    "Lowest example cost": ("cheapest", False),
+    "Newest from major labs": ("newest", True),
+    "Highest example cost": ("highest_price", False),
+    "Newest in the catalogue": ("newest", False),
+    "Largest context": ("largest_context", False),
 }
 
 
 def show_shortlist():
     st.header("Which tool models fit the task?")
     st.write("Ranked by default by the listed base cost for 1 million input tokens plus 250,000 output "
-             "tokens across requests, not a single prompt. Change the ranking to see the newest, "
-             "largest-context or highest-priced entries; price is not a quality score. "
+             "tokens across requests, not a single prompt. Change the ranking to see the newest models from "
+             "major labs (" + ", ".join(catalogue.MAJOR_LABS) + "), the newest overall, the largest context "
+             "or the highest prices. Price and recency are not quality scores. "
              "Entries with unknown rates are excluded.")
     minimum = st.selectbox("Minimum advertised context (tokens)", (128000, 256000, 1000000),
                            format_func=lambda n: f"{n:,}", key="minimum")
     rank = st.selectbox("Rank by", tuple(RANKS), key="rank")
     sampled = st.checkbox("Only entries with a sampled route that advertises tools", key="sampled")
-    rows = ranked_entries(minimum, sampled, RANKS[rank])
+    hide = st.checkbox("Hide batch-only copies and '~latest' aliases (they duplicate other entries)",
+                       value=True, key="variants")
+    order, labs = RANKS[rank]
+    rows = ranked_entries(minimum, sampled, order, hide, labs)
     if not rows:
         st.info("No entries match these filters. Try a lower context minimum or uncheck the route filter.")
         return []
