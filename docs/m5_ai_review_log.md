@@ -12,3 +12,5 @@
 **Decide.** Assistant decisions for DJ to accept or change: the Sources line is built by code rather than trusted to the model; the stale warning is checked by code on every question; the grounding check warns instead of blocking; limits are 900 tokens per response, 20 questions per session, 1,000 characters per question, 5 tool rounds and 90 seconds.
 
 **Still DJ's:** create the provider key and set it, `APP_PASSWORD` and the model name privately on the host; run and grade the evaluation; try the five break-it inputs; record the screencast.
+
+**Changed after a live miss (December 1).** On the deployed site, "where does opus5.5 rank in the catalogue?" got the answer that the catalogue has no such entry. That was wrong: `anthropic/claude-opus-5.5` is listed. The search matched the user's exact text, and `opus5.5` without the hyphen is not part of `claude-opus-5.5`. `lookup_models` now also compares letters and digits only, so `opus5.5`, `opus 5.5` and `claude-opus-5.5` all find it. A search containing no letters or digits still matches nothing. Tests in `qa/m5_offline.py` were written first and failed before the change.
