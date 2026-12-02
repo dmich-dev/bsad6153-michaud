@@ -104,7 +104,7 @@ class Tools(unittest.TestCase):
         self.assertEqual(seen[0][1], ('claude\\_x', 'claude\\_x', 'claude\\_x', 'claudex', 'claudex', 3),
                          'underscore is escaped for ILIKE; a separator-free form is also matched')
         self.assertEqual(seen[1][1], ('tencent/hy4-flash', 'tencent/hy4-flash', 7))
-        self.assertEqual(seen[2][1], (256000, 1.5, 1.5, True, 4))
+        self.assertEqual(seen[2][1], (256000, 1.5, 1.5, True, None, None, False, 4))
 
     def test_search_ignores_separators_so_opus55_can_find_claude_opus_5_5(self):
         # Live use, Dec 1: "where does opus5.5 rank?" got "no entry" because 'opus5.5' is not a substring of
@@ -116,6 +116,26 @@ class Tools(unittest.TestCase):
         self.assertEqual(seen[0][1][3:5], ('opus55', 'opus55'))
         self.assertIn("regexp_replace(lower(", seen[0][0])
         self.assertEqual(seen[1][1][3:5], (None, None), 'a search with no letters or digits must not match everything')
+
+    def test_shortlist_can_rank_and_filter_for_flagship_questions(self):
+        # DJ's live use, Dec 1: "a smart model with a large context window" got the five cheapest models,
+        # because the tool could only rank cheapest-first. Rank, lab and reasoning filters are proxies, not quality.
+        seen = []
+        with patch.object(catalogue, '_select', side_effect=lambda sql, params=(): seen.append((sql, params)) or []):
+            tools.shortlist_models(min_context=400000, sort='highest_price', providers=['anthropic', 'OpenAI'],
+                                   reasoning_only=True, max_results=5)
+            tools.shortlist_models(min_context=128000)
+        sql, params = seen[0]
+        self.assertIn('ORDER BY example_usd DESC', sql)
+        for text in ('anthropic', 'highest_price'):
+            self.assertNotIn(text, sql)
+        self.assertEqual(params, (400000, None, None, False, ['anthropic', 'openai'], ['anthropic', 'openai'], True, 5))
+        self.assertIn('ORDER BY example_usd, c.catalog_id', seen[1][0])
+        self.assertEqual(seen[1][1], (128000, None, None, False, None, None, False, 20))
+        for bad in (dict(sort='price; drop table x'), dict(providers='anthropic'), dict(providers=['bad name!']),
+                    dict(providers=['lab'] * 9), dict(reasoning_only='yes')):
+            with self.subTest(bad=bad), self.assertRaises(tools.ToolInputError):
+                tools.shortlist_models(min_context=128000, **bad)
 
     def test_results_report_ids_and_flag_truncation(self):
         routes = [(i, 'm/x', 'P', None, None, None, 1000, 10, Decimal('1'), None, 80) for i in range(50)]
@@ -153,6 +173,20 @@ class Loop(unittest.TestCase):
                 chatbot.answer(question, client=client, provider=PROVIDER, now=NOW)
             self.assertEqual(refused.exception.kind, kind)
         self.assertEqual(client.requests, [])
+
+    def test_assumed_threshold_from_tool_arguments_is_grounded(self):
+        # A vague request: the model chooses min_context=400000 and states that assumption in its answer.
+        with patch.object(catalogue, '_select', return_value=[]):
+            result, _ = self.ask([reply(calls=[('shortlist_models', '{"min_context": 400000, "sort": "highest_price"}')]),
+                                  reply('Assuming "large" means at least 400,000 tokens, no entries matched.')],
+                                 question='I need a smart model with a large context window')
+        self.assertEqual(result['trace']['ungrounded_numbers'], [])
+
+    def test_prompt_turns_vague_requests_into_stated_assumptions_not_refusals(self):
+        prompt = chatbot.SYSTEM_PROMPT
+        for needle in ('state the assumption', 'no benchmark or quality data', 'proxies', 'highest_price',
+                       'earlier turns'):
+            self.assertIn(needle, prompt)
 
     def test_missing_key_or_model_means_not_configured(self):
         for env in ({}, {'LLM_API_KEY': KEY}, {'LLM_MODEL': 'm'}):
