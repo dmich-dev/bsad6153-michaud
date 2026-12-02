@@ -159,7 +159,7 @@ class Shortlist(Isolated):
         def rows(sql, params=()):
             calls.append((sql,params))
             if 'sync_runs' in sql: return [(datetime.now(timezone.utc),)]
-            if params==(128000,False): return [('sample/tool',180000,Decimal('0.000004'),Decimal('0.11'),Decimal('0.027504'))]
+            if params[:2]==(128000,False): return [('sample/tool',180000,Decimal('0.000004'),Decimal('0.11'),Decimal('0.027504'))]
             return []
         with patch.object(c,'_select', side_effect=rows):
             page=view(); self.assertFalse(page.exception); self.assertTrue(page.dataframe)
@@ -167,8 +167,8 @@ class Shortlist(Isolated):
             page.selectbox(key='minimum').select(1000000).run()
             self.assertFalse(page.exception); self.assertFalse(page.dataframe)
             self.assertTrue(any('no entries' in x.value.lower() for x in page.info))
-            self.assertTrue(any(p==(1000000,False) and q.count('%s')==2 for q,p in calls))
-            page.checkbox(key='sampled').check().run(); self.assertTrue(any(p==(1000000,True) for q,p in calls))
+            self.assertTrue(any(p[:2]==(1000000,False) and q.count('%s')==len(p) for q,p in calls if len(p) > 1))
+            page.checkbox(key='sampled').check().run(); self.assertTrue(any(p[:2]==(1000000,True) for q,p in calls if len(p) > 1))
 
     def test_rank_choice_reorders_in_sql_so_frontier_models_can_appear(self):
         # DJ's live use, Dec 1: cheapest-first never showed frontier models. The rank choice picks ORDER BY
@@ -189,6 +189,29 @@ class Shortlist(Isolated):
         with self.assertRaises(ValueError):
             c.shortlist(128000, False, order='example_usd; DROP TABLE x')
 
+    def test_major_labs_newest_and_duplicates_hidden_by_default(self):
+        # DJ, Dec 1: "why is it referencing such old models?" Highest price surfaced legacy models, and 129 batch
+        # copies and ~latest aliases crowded the lists. Defaults hide those duplicates; a rank shows major labs.
+        calls = []
+        def rows(sql, params=()):
+            calls.append((sql, params))
+            if 'sync_runs' in sql: return [(datetime.now(timezone.utc),)]
+            if 'provider_name' in sql: return []
+            return [('openai/gpt-6.2-astra', 1050000, Decimal('8'), Decimal('40'), Decimal('18'))]
+        with patch.object(c, '_select', side_effect=rows):
+            page = view(); self.assertFalse(page.exception)
+            first = [(q, p) for q, p in calls if 'AS example_usd' in q][-1]
+            self.assertEqual(first[1], (128000, False, True, False, list(c.MAJOR_LABS)), 'duplicates hidden, all labs')
+            page.selectbox(key='rank').select('Newest from major labs').run(); self.assertFalse(page.exception)
+            labs = [(q, p) for q, p in calls if 'AS example_usd' in q][-1]
+            self.assertEqual(labs[1][2:4], (True, True))
+            self.assertIn('ORDER BY c.catalog_created_at DESC', labs[0])
+            page.checkbox(key='variants').uncheck().run(); self.assertFalse(page.exception)
+            shown = [(q, p) for q, p in calls if 'AS example_usd' in q][-1]
+            self.assertEqual(shown[1][2], False)
+        for q, p in calls:
+            self.assertNotIn('anthropic', q, 'lab names travel as a parameter')
+
 
 class Routes(Isolated):
     def test_selected_model_and_unknown_zero_and_absent_are_distinct(self):
@@ -196,7 +219,7 @@ class Routes(Isolated):
         def rows(sql, params=()):
             calls.append((sql,params))
             if 'sync_runs' in sql: return [(datetime.now(timezone.utc),)]
-            if params==(128000,False): return [(x,200000,Decimal(0),Decimal(0),Decimal(0)) for x in ('sample/first',chosen)]
+            if params[:2]==(128000,False) and len(params) > 1: return [(x,200000,Decimal(0),Decimal(0),Decimal(0)) for x in ('sample/first',chosen)]
             if params==(chosen,): return [('Example Provider',None,'Route B',None,200000,None,Decimal('0.00'),None)]
             return []
         with patch.object(c,'_select',side_effect=rows):
