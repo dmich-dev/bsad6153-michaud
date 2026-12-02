@@ -61,9 +61,14 @@ WHERE 'text' = ANY(c.output_modalities) AND 'tools' = ANY(c.supported_parameters
   AND (NOT %s OR EXISTS (
       SELECT 1 FROM public.serving_endpoints AS e
       WHERE e.catalog_entry_id = c.catalog_entry_id AND 'tools' = ANY(e.supported_parameters)))
+  AND (NOT %s OR (c.catalog_id NOT LIKE '~%%' AND c.catalog_id NOT LIKE '%%:batch'))
+  AND (NOT %s OR split_part(c.catalog_id, '/', 1) = ANY(%s::text[]))
 ORDER BY example_usd, c.catalog_id
 LIMIT 20
 """
+
+# Labs whose newest entries stand in for "frontier" models. A proxy chosen by DJ's project, not a quality score.
+MAJOR_LABS = ("anthropic", "openai", "google", "x-ai", "deepseek", "qwen", "moonshotai", "mistralai", "meta-llama")
 
 
 SHORTLIST_ORDER = {   # fixed ORDER BY choices; the page's choice selects one, never builds SQL text
@@ -74,11 +79,13 @@ SHORTLIST_ORDER = {   # fixed ORDER BY choices; the page's choice selects one, n
 }
 
 
-def shortlist(minimum, sampled, order="cheapest"):
+def shortlist(minimum, sampled, order="cheapest", hide_variants=True, major_labs=False):
+    """Up to 20 tool-capable text entries. hide_variants drops '~...-latest' aliases and ':batch' copies,
+    which duplicate other entries; major_labs keeps only MAJOR_LABS."""
     if order not in SHORTLIST_ORDER:
         raise ValueError("unknown shortlist order")
     sql = SHORTLIST.replace("ORDER BY example_usd, c.catalog_id", "ORDER BY " + SHORTLIST_ORDER[order])
-    return _select(sql, (minimum, sampled))
+    return _select(sql, (minimum, sampled, bool(hide_variants), bool(major_labs), list(MAJOR_LABS)))
 
 
 ROUTES = """

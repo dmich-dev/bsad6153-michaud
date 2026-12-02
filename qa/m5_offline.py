@@ -104,7 +104,7 @@ class Tools(unittest.TestCase):
         self.assertEqual(seen[0][1], ('claude\\_x', 'claude\\_x', 'claude\\_x', 'claudex', 'claudex', 3),
                          'underscore is escaped for ILIKE; a separator-free form is also matched')
         self.assertEqual(seen[1][1], ('tencent/hy4-flash', 'tencent/hy4-flash', 7))
-        self.assertEqual(seen[2][1], (256000, 1.5, 1.5, True, None, None, False, 4))
+        self.assertEqual(seen[2][1], (256000, 1.5, 1.5, True, None, None, False, False, 4))
 
     def test_search_ignores_separators_so_opus55_can_find_claude_opus_5_5(self):
         # Live use, Dec 1: "where does opus5.5 rank?" got "no entry" because 'opus5.5' is not a substring of
@@ -123,17 +123,17 @@ class Tools(unittest.TestCase):
         seen = []
         with patch.object(catalogue, '_select', side_effect=lambda sql, params=(): seen.append((sql, params)) or []):
             tools.shortlist_models(min_context=400000, sort='highest_price', providers=['anthropic', 'OpenAI'],
-                                   reasoning_only=True, max_results=5)
+                                   reasoning_only=True, exclude_variants=True, max_results=5)
             tools.shortlist_models(min_context=128000)
         sql, params = seen[0]
         self.assertIn('ORDER BY example_usd DESC', sql)
         for text in ('anthropic', 'highest_price'):
             self.assertNotIn(text, sql)
-        self.assertEqual(params, (400000, None, None, False, ['anthropic', 'openai'], ['anthropic', 'openai'], True, 5))
+        self.assertEqual(params, (400000, None, None, False, ['anthropic', 'openai'], ['anthropic', 'openai'], True, True, 5))
         self.assertIn('ORDER BY example_usd, c.catalog_id', seen[1][0])
-        self.assertEqual(seen[1][1], (128000, None, None, False, None, None, False, 20))
+        self.assertEqual(seen[1][1], (128000, None, None, False, None, None, False, False, 20))
         for bad in (dict(sort='price; drop table x'), dict(providers='anthropic'), dict(providers=['bad name!']),
-                    dict(providers=['lab'] * 9), dict(reasoning_only='yes')):
+                    dict(providers=['lab'] * 13), dict(reasoning_only='yes'), dict(exclude_variants='yes')):
             with self.subTest(bad=bad), self.assertRaises(tools.ToolInputError):
                 tools.shortlist_models(min_context=128000, **bad)
 
@@ -184,8 +184,8 @@ class Loop(unittest.TestCase):
 
     def test_prompt_turns_vague_requests_into_stated_assumptions_not_refusals(self):
         prompt = chatbot.SYSTEM_PROMPT
-        for needle in ('state the assumption', 'no benchmark or quality data', 'proxies', 'highest_price',
-                       'earlier turns'):
+        for needle in ('state the assumption', 'no benchmark or quality data', 'proxies', 'sort=newest',
+                       'exclude_variants=true', 'older models', 'earlier turns'):
             self.assertIn(needle, prompt)
 
     def test_missing_key_or_model_means_not_configured(self):
