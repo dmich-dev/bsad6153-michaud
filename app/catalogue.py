@@ -66,8 +66,19 @@ LIMIT 20
 """
 
 
-def shortlist(minimum, sampled):
-    return _select(SHORTLIST, (minimum, sampled))
+SHORTLIST_ORDER = {   # fixed ORDER BY choices; the page's choice selects one, never builds SQL text
+    "cheapest": "example_usd, c.catalog_id",
+    "highest_price": "example_usd DESC, c.catalog_id",
+    "newest": "c.catalog_created_at DESC NULLS LAST, c.catalog_id",
+    "largest_context": "c.context_length DESC, example_usd, c.catalog_id",
+}
+
+
+def shortlist(minimum, sampled, order="cheapest"):
+    if order not in SHORTLIST_ORDER:
+        raise ValueError("unknown shortlist order")
+    sql = SHORTLIST.replace("ORDER BY example_usd, c.catalog_id", "ORDER BY " + SHORTLIST_ORDER[order])
+    return _select(sql, (minimum, sampled))
 
 
 ROUTES = """
