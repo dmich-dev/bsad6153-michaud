@@ -8,4 +8,4 @@ Code that moves data from your API into your database. You build it with your AI
 | 2 | `load.py` | Turns the raw JSON into rows in your tables, using parameterized queries. Running it twice must not create duplicates. |
 | 3 | `sync.py` | Combines fetch and load into one incremental, idempotent sync that GitHub Actions runs on a schedule and records in `sync_runs`. |
 
-Only the sync connects as the database owner (`DATABASE_URL`). Everything else uses a limited role.
+Only the sync writes the catalogue. It connects as `catalog_sync_writer` (`DATABASE_URL`, a secret in the `catalog-production` GitHub environment), which has column-level INSERT and UPDATE grants from `db/sync_writer.sql` and no ownership. `sync.py` refuses to run as any other role. Everything else uses a limited role.
