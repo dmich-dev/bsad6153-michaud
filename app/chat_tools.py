@@ -143,18 +143,24 @@ LEFT JOIN public.canonical_models AS m USING (canonical_model_id)
 WHERE %s::text IS NULL
    OR c.catalog_id ILIKE '%%' || %s || '%%' ESCAPE '\\'
    OR c.name ILIKE '%%' || %s || '%%' ESCAPE '\\'
+   OR regexp_replace(lower(c.catalog_id), '[^a-z0-9]', '', 'g') LIKE '%%' || %s || '%%'
+   OR regexp_replace(lower(coalesce(c.name, '')), '[^a-z0-9]', '', 'g') LIKE '%%' || %s || '%%'
 ORDER BY c.catalog_id
 LIMIT %s
 """
 
 
 def lookup_models(search=None, max_results=10):
+    compact = None
     if search is not None:
         if not isinstance(search, str) or not SEARCH.fullmatch(search.strip()):
             raise ToolInputError("search must be 2-60 letters, digits, spaces or . _ : / ~ -")
+        # Letters and digits only, so 'opus5.5' also finds 'claude-opus-5.5' (live miss, Dec 1, 2026).
+        compact = re.sub(r"[^a-z0-9]", "", search.lower()) or None
+        compact = compact if compact and len(compact) >= 2 else None
         search = search.strip().replace("\\", "").replace("%", "").replace("_", "\\_")
     _int("max_results", max_results, 1, 25)
-    rows = catalogue._select(LOOKUP_SQL, (search, search, search, max_results))
+    rows = catalogue._select(LOOKUP_SQL, (search, search, search, compact, compact, max_results))
     out = [{"catalog_id": r[0], "name": r[1], "canonical_slug": r[2], "context_tokens": r[3],
             "max_output_tokens": r[4], "input_usd_per_million": _f(r[5]),
             "output_usd_per_million": _f(r[6]), "advertises_tools": r[7],

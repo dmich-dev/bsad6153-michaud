@@ -101,9 +101,21 @@ class Tools(unittest.TestCase):
         for sql, params in seen:
             for value in ('claude', 'tencent/hy4-flash', '256000', '1.5'):
                 self.assertNotIn(value, sql)
-        self.assertEqual(seen[0][1], ('claude\\_x', 'claude\\_x', 'claude\\_x', 3), 'underscore is escaped for ILIKE')
+        self.assertEqual(seen[0][1], ('claude\\_x', 'claude\\_x', 'claude\\_x', 'claudex', 'claudex', 3),
+                         'underscore is escaped for ILIKE; a separator-free form is also matched')
         self.assertEqual(seen[1][1], ('tencent/hy4-flash', 'tencent/hy4-flash', 7))
         self.assertEqual(seen[2][1], (256000, 1.5, 1.5, True, 4))
+
+    def test_search_ignores_separators_so_opus55_can_find_claude_opus_5_5(self):
+        # Live use, Dec 1: "where does opus5.5 rank?" got "no entry" because 'opus5.5' is not a substring of
+        # 'anthropic/claude-opus-5.5'. The tool now also compares letters and digits only.
+        seen = []
+        with patch.object(catalogue, '_select', side_effect=lambda sql, params=(): seen.append((sql, params)) or []):
+            tools.lookup_models(search='opus5.5', max_results=5)
+            tools.lookup_models(search='--', max_results=5)
+        self.assertEqual(seen[0][1][3:5], ('opus55', 'opus55'))
+        self.assertIn("regexp_replace(lower(", seen[0][0])
+        self.assertEqual(seen[1][1][3:5], (None, None), 'a search with no letters or digits must not match everything')
 
     def test_results_report_ids_and_flag_truncation(self):
         routes = [(i, 'm/x', 'P', None, None, None, 1000, 10, Decimal('1'), None, 80) for i in range(50)]
