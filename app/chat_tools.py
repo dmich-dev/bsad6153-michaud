@@ -107,6 +107,7 @@ WHERE 'text' = ANY(c.output_modalities) AND 'tools' = ANY(c.supported_parameters
       WHERE e.catalog_entry_id = c.catalog_entry_id AND 'tools' = ANY(e.supported_parameters)))
   AND (%s::text[] IS NULL OR ltrim(split_part(c.catalog_id, '/', 1), '~') = ANY(%s::text[]))
   AND (NOT %s OR 'reasoning' = ANY(c.supported_parameters))
+  AND (NOT %s OR (c.catalog_id NOT LIKE '~%%' AND c.catalog_id NOT LIKE '%%:batch'))
 ORDER BY example_usd, c.catalog_id
 LIMIT %s
 """
@@ -115,23 +116,26 @@ PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
 
 
 def shortlist_models(min_context=128000, sampled_routes_only=False, max_example_cost_usd=None,
-                     max_results=20, sort="cheapest", providers=None, reasoning_only=False):
+                     max_results=20, sort="cheapest", providers=None, reasoning_only=False,
+                     exclude_variants=False):
     _int("min_context", min_context, 1000, 10_000_000)
     _bool("sampled_routes_only", sampled_routes_only)
     _bool("reasoning_only", reasoning_only)
+    _bool("exclude_variants", exclude_variants)
     if max_example_cost_usd is not None:
         _number("max_example_cost_usd", max_example_cost_usd, 0, 100_000)
     _int("max_results", max_results, 1, 25)
     if sort not in catalogue.SHORTLIST_ORDER:
         raise ToolInputError("sort must be one of: " + ", ".join(catalogue.SHORTLIST_ORDER))
     if providers is not None:
-        if (not isinstance(providers, list) or not 1 <= len(providers) <= 8
+        if (not isinstance(providers, list) or not 1 <= len(providers) <= 12
                 or not all(isinstance(p, str) and PROVIDER_NAME.fullmatch(p.strip().lower()) for p in providers)):
-            raise ToolInputError("providers must be a list of 1-8 lab names such as 'anthropic' or 'openai'")
+            raise ToolInputError("providers must be a list of 1-12 lab names such as 'anthropic' or 'openai'")
         providers = [p.strip().lower() for p in providers]
     sql = SHORTLIST_SQL.replace("ORDER BY example_usd, c.catalog_id", "ORDER BY " + catalogue.SHORTLIST_ORDER[sort])
     rows = catalogue._select(sql, (min_context, max_example_cost_usd, max_example_cost_usd,
-                                   sampled_routes_only, providers, providers, reasoning_only, max_results))
+                                   sampled_routes_only, providers, providers, reasoning_only,
+                                   exclude_variants, max_results))
     out = [{"catalog_id": r[0], "canonical_slug": r[1], "context_tokens": r[2],
             "max_output_tokens": r[3], "input_usd_per_million": _f(r[4]),
             "output_usd_per_million": _f(r[5]), "example_cost_usd": _f(r[6]),
@@ -323,10 +327,9 @@ SCHEMAS = [
         "name": "shortlist_models",
         "description": "Text models that advertise tool use and meet a minimum context window. Ranked by the "
                        "example cost of 1M input plus 250k output tokens (cheapest first) unless sort says "
-                       "otherwise. For 'best/smart/frontier/latest' requests use proxies: sort='highest_price' "
-                       "(flagship-priced), sort='newest', sort='largest_context', providers=['anthropic', "
-                       "'openai', 'google', ...] for specific labs, reasoning_only=true for models that "
-                       "advertise reasoning. Proxies are not quality scores.",
+                       "otherwise. For 'best/smart/frontier/latest' requests use sort='newest' with providers "
+                       "set to major labs and exclude_variants=true; highest_price tends to surface older, "
+                       "legacy-priced models. Proxies are not quality scores.",
         "parameters": {"type": "object", "properties": {
             "min_context": {"type": "integer", "description": "Minimum context window in tokens, 1000-10000000. 128k = 128000."},
             "sampled_routes_only": {"type": "boolean", "description": "Only models with at least one sampled provider route that advertises tools. Leave false unless routes matter."},
@@ -334,7 +337,8 @@ SCHEMAS = [
             "max_results": {"type": "integer", "description": "How many models to return, 1-25."},
             "sort": {"type": "string", "enum": ["cheapest", "highest_price", "newest", "largest_context"], "description": "Ranking order. Default cheapest."},
             "providers": {"type": ["array", "null"], "items": {"type": "string"}, "description": "Optional lab names (the part of the ID before '/'), e.g. ['anthropic', 'openai', 'google', 'x-ai']."},
-            "reasoning_only": {"type": "boolean", "description": "Only models that advertise a reasoning option."}},
+            "reasoning_only": {"type": "boolean", "description": "Only models that advertise a reasoning option."},
+            "exclude_variants": {"type": "boolean", "description": "Hide '~...-latest' aliases and ':batch' copies, which duplicate other entries. Use true for recommendations."}},
             "required": ["min_context"], "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "lookup_models",
