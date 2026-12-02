@@ -1,6 +1,6 @@
 # Code tour: from a filter to a displayed price
 
-AI-prepared tour for DJ to check. The line numbers below refer to the two source files linked here, not the starter.
+AI-prepared tour for DJ to check. The line numbers below refer to the two source files linked here, on the `milestone-4` branch (this pull request), not the starter. Later milestones add two imports at the top of `streamlit_app.py`, so the same lines sit 2 lower there.
 - **Nov 30, 2026:** the `streamlit_app.py` rows were updated after the partner-review fix (numeric sorting and column help).
 - **Dec 1, 2026:** both files' rows were updated again after the changes that followed DJ's live use: the rank choice, "Newest from major labs" and hidden duplicate entries.
 
