@@ -31,7 +31,7 @@
 
 **Before.** Each run was bounded (8 steps, 60,000 tokens, $0.10, 120 s), but the number of runs wasn't. A signed-in person, or a script holding a session, could start runs until the provider's own limit stopped them. Any counter kept in the browser session would reset when a new session opened.
 
-**Fix** (`54770d3`):
+**Fix** (`30e21df`):
 - `AgentLimits.max_runs_per_day = 40`.
 - Before creating a run, the agent counts every run started in the last 24 hours in `agent_runs`, as `agent_writer`. At the cap it refuses with a safe message, and no run row is created.
 - The count lives in the database, so it holds across sessions, tabs and app restarts.
@@ -45,7 +45,7 @@ ERROR: test_runs_per_day_are_capped_from_the_database_not_the_session
 TypeError: AgentLimits.__init__() got an unexpected keyword argument 'max_runs_per_day'
 Ran 19 tests ... FAILED (errors=1)
 
-# after 54770d3
+# after 30e21df
 Ran 19 tests ... OK
 ```
 

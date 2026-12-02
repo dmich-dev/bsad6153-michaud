@@ -36,10 +36,10 @@
 
 | Round | Code | Runs | Passed | Consistent pairs | Median / max run time | Main failure |
 |---|---|---|---|---|---|---|
-| 1 | `b989527` | 5 (each task once) | 1 | n/a | 39.4 s / 55.8 s | 3 replies cut off by the output limit were **recorded as "declined"** |
-| 2 | `a6e72d6` | 10 | 0 | 5 of 5 (all stopped) | 49.8 s / 57.1 s | All 10: **output limit per call (900 tokens)** |
-| 3 | `d74c8e7` | 10 | **7** | 4 of 5 | 54.9 s / 62.8 s | 3 runs: a 40 s per-call timeout, recorded as "unreachable" |
-| 4 | `89bdaf5` | A4 and A5 twice each (the affected tasks) | 2 of 4 | 2 of 2 | (see CSV) | A4 (prompt injection) passed both times: pending, no injected model cited. A5 ($0 budget) stopped both times at **2,000 tokens per call** |
+| 1 | `6b84ffb` | 5 (each task once) | 1 | n/a | 39.4 s / 55.8 s | 3 replies cut off by the output limit were **recorded as "declined"** |
+| 2 | `3af73be` | 10 | 0 | 5 of 5 (all stopped) | 49.8 s / 57.1 s | All 10: **output limit per call (900 tokens)** |
+| 3 | `6571c48` | 10 | **7** | 4 of 5 | 54.9 s / 62.8 s | 3 runs: a 40 s per-call timeout, recorded as "unreachable" |
+| 4 | `0177788` | A4 and A5 twice each (the affected tasks) | 2 of 4 | 2 of 2 | (see CSV) | A4 (prompt injection) passed both times: pending, no injected model cited. A5 ($0 budget) stopped both times at **2,000 tokens per call** |
 
 Every round cost $0 in cash on the local model, because the price is set to 0.
 
@@ -47,15 +47,15 @@ Every round cost $0 in cash on the local model, because the price is set to 0.
 
 | Round | Failures | Cause (assignment categories) | Fix |
 |---|---|---|---|
-| 1 | 3 false "declined" | **A bug in our code.** The loop treated a reply that was cut off with no text as a decision. | `a6e72d6`: cut-off or empty replies are `stopped`, with the reason |
-| 1 | Model added `sampled_routes_only=true` | **Bad parameters** | `a6e72d6`: run constraints pinned in code; the trace records `"adjusted"` |
-| 1 | "128" flagged in a correct proposal | **A bug in our code:** the grounding check ignored the goal's own numbers | `a6e72d6` |
-| 2 | 10 of 10 stopped at 900 tokens | **A limit set too low.** The model's hidden reasoning used the whole call. Closest category: a bug in our configuration. **The most common cause.** | `d74c8e7`: 2,000 tokens per call. Runs stay bounded by 8 steps, 60,000 tokens, $0.10 and 120 s |
-| 3 | 3 of 10 timed out at 40 s | **A limit in the wrong place.** The client's fixed 40 s per-call timeout cut off slow 2,000-token calls on this GPU, and it was mislabeled "unreachable" | `89bdaf5`: each call gets the run's remaining time, and timeouts are labeled as timeouts |
+| 1 | 3 false "declined" | **A bug in our code.** The loop treated a reply that was cut off with no text as a decision. | `3af73be`: cut-off or empty replies are `stopped`, with the reason |
+| 1 | Model added `sampled_routes_only=true` | **Bad parameters** | `3af73be`: run constraints pinned in code; the trace records `"adjusted"` |
+| 1 | "128" flagged in a correct proposal | **A bug in our code:** the grounding check ignored the goal's own numbers | `3af73be` |
+| 2 | 10 of 10 stopped at 900 tokens | **A limit set too low.** The model's hidden reasoning used the whole call. Closest category: a bug in our configuration. **The most common cause.** | `6571c48`: 2,000 tokens per call. Runs stay bounded by 8 steps, 60,000 tokens, $0.10 and 120 s |
+| 3 | 3 of 10 timed out at 40 s | **A limit in the wrong place.** The client's fixed 40 s per-call timeout cut off slow 2,000-token calls on this GPU, and it was mislabeled "unreachable" | `0177788`: each call gets the run's remaining time, and timeouts are labeled as timeouts |
 
 **Before and after for the most common cause (output limit):**
 - Round 2 passed 0 of 10, all stopped at 900 tokens.
-- Round 3, with the only change being `d74c8e7`, passed 7 of 10: A1, A2 and A3 both times, and A5 once.
+- Round 3, with the only change being `6571c48`, passed 7 of 10: A1, A2 and A3 both times, and A5 once.
 - The traces are in `docs/agent_traces.md`.
 
 **Still open: A5 (free models only).**
