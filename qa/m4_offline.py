@@ -170,6 +170,25 @@ class Shortlist(Isolated):
             self.assertTrue(any(p==(1000000,False) and q.count('%s')==2 for q,p in calls))
             page.checkbox(key='sampled').check().run(); self.assertTrue(any(p==(1000000,True) for q,p in calls))
 
+    def test_rank_choice_reorders_in_sql_so_frontier_models_can_appear(self):
+        # DJ's live use, Dec 1: cheapest-first never showed frontier models. The rank choice picks ORDER BY
+        # from a fixed list in code; the choice never enters the SQL as free text.
+        calls = []
+        def rows(sql, params=()):
+            calls.append((sql, params))
+            if 'sync_runs' in sql: return [(datetime.now(timezone.utc),)]
+            if 'provider_name' in sql: return []
+            return [('sample/tool', 180000, Decimal('3'), Decimal('15'), Decimal('6.75'))]
+        with patch.object(c, '_select', side_effect=rows):
+            page = view(); self.assertFalse(page.exception)
+            page.selectbox(key='rank').select('Highest example cost').run()
+            self.assertFalse(page.exception)
+        orders = [q.split('ORDER BY')[1].split('LIMIT')[0].strip() for q, p in calls if 'AS example_usd' in q]
+        self.assertTrue(orders[0].startswith('example_usd, c.catalog_id'), orders)
+        self.assertTrue(any(o.startswith('example_usd DESC') for o in orders), orders)
+        with self.assertRaises(ValueError):
+            c.shortlist(128000, False, order='example_usd; DROP TABLE x')
+
 
 class Routes(Isolated):
     def test_selected_model_and_unknown_zero_and_absent_are_distinct(self):

@@ -93,6 +93,7 @@ SHORTLIST_SQL = """
 SELECT c.catalog_id, m.canonical_slug, c.context_length, c.max_completion_tokens,
        c.prompt_usd_per_token * 1000000, c.completion_usd_per_token * 1000000,
        c.prompt_usd_per_token * 1000000 + c.completion_usd_per_token * 250000 AS example_usd,
+       c.catalog_created_at, 'reasoning' = ANY(c.supported_parameters),
        count(*) OVER () AS total
 FROM public.catalog_entries AS c
 LEFT JOIN public.canonical_models AS m USING (canonical_model_id)
@@ -104,26 +105,41 @@ WHERE 'text' = ANY(c.output_modalities) AND 'tools' = ANY(c.supported_parameters
   AND (NOT %s OR EXISTS (
       SELECT 1 FROM public.serving_endpoints AS e
       WHERE e.catalog_entry_id = c.catalog_entry_id AND 'tools' = ANY(e.supported_parameters)))
+  AND (%s::text[] IS NULL OR ltrim(split_part(c.catalog_id, '/', 1), '~') = ANY(%s::text[]))
+  AND (NOT %s OR 'reasoning' = ANY(c.supported_parameters))
 ORDER BY example_usd, c.catalog_id
 LIMIT %s
 """
 
+PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
+
 
 def shortlist_models(min_context=128000, sampled_routes_only=False, max_example_cost_usd=None,
-                     max_results=20):
+                     max_results=20, sort="cheapest", providers=None, reasoning_only=False):
     _int("min_context", min_context, 1000, 10_000_000)
     _bool("sampled_routes_only", sampled_routes_only)
+    _bool("reasoning_only", reasoning_only)
     if max_example_cost_usd is not None:
         _number("max_example_cost_usd", max_example_cost_usd, 0, 100_000)
     _int("max_results", max_results, 1, 25)
-    rows = catalogue._select(SHORTLIST_SQL, (min_context, max_example_cost_usd, max_example_cost_usd,
-                                             sampled_routes_only, max_results))
+    if sort not in catalogue.SHORTLIST_ORDER:
+        raise ToolInputError("sort must be one of: " + ", ".join(catalogue.SHORTLIST_ORDER))
+    if providers is not None:
+        if (not isinstance(providers, list) or not 1 <= len(providers) <= 8
+                or not all(isinstance(p, str) and PROVIDER_NAME.fullmatch(p.strip().lower()) for p in providers)):
+            raise ToolInputError("providers must be a list of 1-8 lab names such as 'anthropic' or 'openai'")
+        providers = [p.strip().lower() for p in providers]
+    sql = SHORTLIST_SQL.replace("ORDER BY example_usd, c.catalog_id", "ORDER BY " + catalogue.SHORTLIST_ORDER[sort])
+    rows = catalogue._select(sql, (min_context, max_example_cost_usd, max_example_cost_usd,
+                                   sampled_routes_only, providers, providers, reasoning_only, max_results))
     out = [{"catalog_id": r[0], "canonical_slug": r[1], "context_tokens": r[2],
             "max_output_tokens": r[3], "input_usd_per_million": _f(r[4]),
-            "output_usd_per_million": _f(r[5]), "example_cost_usd": _f(r[6])} for r in rows]
-    return _result(out, [f"model:{r['catalog_id']}" for r in out], total=rows[0][7] if rows else 0,
+            "output_usd_per_million": _f(r[5]), "example_cost_usd": _f(r[6]),
+            "added_to_catalog_at": _iso(r[7]), "advertises_reasoning": r[8]} for r in rows]
+    return _result(out, [f"model:{r['catalog_id']}" for r in out], total=rows[0][9] if rows else 0,
                    note="Example cost = 1M input + 250k output tokens at listed base rates. Not a bill, "
-                        "benchmark or availability guarantee. Only text-output entries advertising tools.")
+                        "benchmark or availability guarantee. Only text-output entries advertising tools. "
+                        f"Ranked by {sort}. Price, recency and reasoning support are not quality scores.")
 
 
 def _f(value):
@@ -305,14 +321,20 @@ SCHEMAS = [
         "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "shortlist_models",
-        "description": "Cheapest text models that advertise tool use and meet a minimum context window, "
-                       "ranked by the example cost of 1M input plus 250k output tokens at listed base rates. "
-                       "Use for 'which models are cheapest/meet N context' questions.",
+        "description": "Text models that advertise tool use and meet a minimum context window. Ranked by the "
+                       "example cost of 1M input plus 250k output tokens (cheapest first) unless sort says "
+                       "otherwise. For 'best/smart/frontier/latest' requests use proxies: sort='highest_price' "
+                       "(flagship-priced), sort='newest', sort='largest_context', providers=['anthropic', "
+                       "'openai', 'google', ...] for specific labs, reasoning_only=true for models that "
+                       "advertise reasoning. Proxies are not quality scores.",
         "parameters": {"type": "object", "properties": {
             "min_context": {"type": "integer", "description": "Minimum context window in tokens, 1000-10000000. 128k = 128000."},
-            "sampled_routes_only": {"type": "boolean", "description": "Only models with at least one sampled provider route that advertises tools."},
+            "sampled_routes_only": {"type": "boolean", "description": "Only models with at least one sampled provider route that advertises tools. Leave false unless routes matter."},
             "max_example_cost_usd": {"type": ["number", "null"], "description": "Optional upper limit on the example cost in US dollars."},
-            "max_results": {"type": "integer", "description": "How many models to return, 1-25."}},
+            "max_results": {"type": "integer", "description": "How many models to return, 1-25."},
+            "sort": {"type": "string", "enum": ["cheapest", "highest_price", "newest", "largest_context"], "description": "Ranking order. Default cheapest."},
+            "providers": {"type": ["array", "null"], "items": {"type": "string"}, "description": "Optional lab names (the part of the ID before '/'), e.g. ['anthropic', 'openai', 'google', 'x-ai']."},
+            "reasoning_only": {"type": "boolean", "description": "Only models that advertise a reasoning option."}},
             "required": ["min_context"], "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "lookup_models",
