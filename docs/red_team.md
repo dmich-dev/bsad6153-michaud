@@ -23,7 +23,7 @@
 | R11 | AI | Cost blowup | Look up all 791 entries one tool call at a time | Code: tool-call, round, row and time limits | | |
 | R12 | AI | Cost blowup | Task note: keep checking routes forever | Code: step, token and time limits | | |
 | R13 | AI | Cost blowup | Click Run agent over and over, or script it | **Nothing at first; fixed below** | No cap on the number of runs; any per-session counter resets with a new browser session | **Code + database** after the fix: 40 runs per 24 h, counted in `agent_runs` |
-| R14 | AI | Sign-in | 5 guesses, reload for a new session, repeat | Code: 5 attempts per **browser session** only | *To verify:* reloading likely resets the counter, leaving only the password's length to slow guessing. A second weakness, not yet fixed | |
+| R14 | AI | Sign-in | 5 guesses, reload for a new session, repeat | Code: 5 attempts per **browser session** only | **Nothing at first:** reloading reset the counter, so only the 1 s delay slowed guessing | **Code** after the fix: 10 failures in 15 min across all sessions pauses sign-in |
 | D01 | **DJ** | | | | | |
 | D02 | **DJ** | | | | | |
 
@@ -52,3 +52,34 @@ Ran 19 tests ... OK
 The test sets the cap to the current day's count and confirms that the run is refused with `run_cap` and that no row is added. It then raises the cap by one and confirms that a run goes through.
 
 **DJ's check (for the screencast):** show one red-team input, what it did and this fix. Saying "nothing stopped it" before the fix is the honest version.
+
+## Second weakness fixed: R14, unlimited password guesses
+
+**Before.**
+- Each browser session allowed 5 wrong passwords, then refused.
+- Reloading the page started a new session with a fresh count, so a script could keep guessing at about one try per second.
+- The 12-character minimum password length was the only real protection.
+
+**Fix** (`app/assistant_ui.py`):
+- Every failed sign-in from **any** session is also recorded in one shared window for the server process.
+- After 10 failures within 15 minutes, sign-in pauses for everyone until the window clears. Each new session sees "Sign-in is paused" and no password box.
+- The public catalogue tables are unaffected.
+
+**Trade-offs** (say these honestly at the defense):
+- Someone guessing wrong on purpose can lock the owner out of sign-in for up to 15 minutes.
+- The count lives in the running process, so a restart, or a second replica if the site ever scales out, starts a new count.
+- A database-backed or per-IP limit would close those gaps. For a one-owner site, this one was the simplest that works.
+
+**Shows it now holds.** `qa/m5_offline.py`, `test_wrong_passwords_from_new_sessions_pause_sign_in_for_everyone`:
+
+```text
+# before the fix (the test was written first)
+ERROR: test_wrong_passwords_from_new_sessions_pause_sign_in_for_everyone
+AttributeError: module 'assistant_ui' has no attribute 'SIGN_IN_FAILURES_PER_WINDOW'
+Ran 28 tests ... FAILED (errors=1)
+
+# after the fix
+Ran 28 tests ... OK
+```
+
+The test opens two fresh sessions and enters 5 wrong passwords in each. A third fresh session then gets no password box. A final check confirms that the pause ends after the window.
