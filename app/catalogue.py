@@ -102,7 +102,7 @@ ORDER BY e.prompt_usd_per_token NULLS LAST, p.provider_name, e.tag, e.service_ti
 
 
 def routes(model):
-    return _select(ROUTES, (model,)) ✘ its very close but the agent didn't mention that it also orders by prompt used per token as well.
+    return _select(ROUTES, (model,))
 
 
 def latest_sync():
