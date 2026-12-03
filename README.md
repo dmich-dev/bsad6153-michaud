@@ -97,6 +97,8 @@ every command before you approve it, and keep auto-approve off.
 
 **Provider:** OpenRouter (`https://openrouter.ai/api/v1`, OpenAI-compatible) with model `anthropic/claude-haiku-5.5`, listed at $0.10 input and $0.50 output per 1M tokens on Dec 1, 2026. It replaced `openai/gpt-4.1-mini` the same day because DJ found the first model too literal with vague requests. Set `LLM_API_KEY`, `LLM_MODEL=anthropic/claude-haiku-5.5`, `LLM_PRICE_IN_PER_M=0.10` and `LLM_PRICE_OUT_PER_M=0.50` in the host's environment settings; `LLM_BASE_URL` is needed only for a different OpenAI-compatible provider. Reasoning is not requested, so hidden reasoning can't use up the per-call output limit. The key is read on the server only and never sent to the page.
 
+**Spending cap:** the key is a dedicated OpenRouter key used only by this site, on prepaid credit ($10 loaded), so spending stops when the credit runs out. Code limits bound each answer and session (below), and a provider "out of credit" response (HTTP 402) becomes a friendly message. **DJ's check:** confirm on OpenRouter that auto top-up is off and, if possible, that the key has its own credit limit.
+
 **Tools:** five read-only tools in `app/chat_tools.py`, each a fixed parameterized query as `app_reader`. The model never writes SQL. See `docs/chatbot_rules.md` for the rules, the never list and what enforces each one.
 
 **Limits in code:** 900 tokens per response, 20 questions per session, 1,000 characters per question, 5 tool rounds, 90 seconds per answer, and friendly messages for rate limits and spending caps.
