@@ -2,7 +2,7 @@
 
 **Student:** David Michaud (DJ)
 **My decision:** Choose an AI model for coding or agent tasks, a decision I make daily.
-**Website:** Planned for Week 4.
+**Website:** [catalog.dmich.dev](https://catalog.dmich.dev/), the live Milestone 4 peer-review site on Railway.
 
 This repository is one complete AI system, built over eight weeks: a real API, synced on a schedule into a
 PostgreSQL database, shown on a public website, with a chatbot and an agent that answer and act from your
@@ -68,29 +68,27 @@ every command before you approve it, and keep auto-approve off.
 
 ## Secrets: where each one lives
 
-| Secret | On your computer | On Render (website) | In GitHub Actions (sync) |
+| Secret | On your computer | Hosted website | In GitHub Actions (sync) |
 |---|---|---|---|
 | `DATABASE_URL` | private SQL administrator connection for provisioning only | **never** | `catalog-production` environment secret: **dedicated sync writer only; never the owner** |
 | `APP_DATABASE_URL` (read-only) | `.env` | environment setting | no |
-| `AGENT_DATABASE_URL` | `.env` | environment setting | no |
-| LLM key, `APP_PASSWORD` | `.env` | environment setting | no |
+| `AGENT_DATABASE_URL` | not used by this website | no | no |
+| LLM key, `APP_PASSWORD` | not used by this website | no | no |
 | Data API key | not needed by the sync | no | no; the OpenRouter catalog is fetched anonymously |
 
 `.env.example` lists the names only. If a secret ever leaks, revoke or rotate it first, then tell the instructor.
 
 ---
 
-## Deploying on Render (Week 4)
+## Milestone 4 website
 
-1. Claim your free domain through the GitHub Student Developer Pack.
-2. In Render, choose **New &gt; Blueprint**, pick this repository, and enter each secret when asked.
-   (`render.yaml` describes the service.) Or create a **Web Service** by hand with:
-   - Build command: `pip install -r requirements.txt`
-   - Start command: `streamlit run app/streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true`
-   - Environment variables: `PYTHON_VERSION=3.12.4`, `APP_DATABASE_URL`, and later your LLM key and `APP_PASSWORD`
-3. Under **Settings &gt; Custom Domains**, add your domain, then add the DNS records Render shows you at your
-   registrar. Ask your agent to explain each record before you add it. HTTPS turns on automatically.
-4. Free services sleep when idle and take about a minute to wake. Say so on your site.
+**Run locally:** In a project virtual environment, `python -m pip install -r requirements-app.txt`. Make only `APP_DATABASE_URL` available to the app using the private `app_reader` session-pooler URI; do not run it with the administrator or sync writer's environment. From the project root: `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`. The tested data source is the existing project database, not an embedded sample. The checked-in `db/supabase-root-2021.crt` is a public trust certificate, not a password.
+
+**Cache:** The planned cache lifetime is five minutes. The sync runs daily and the freshness target is 24 hours. A one-day cache could hide an entire successful update; querying the pooler on every widget interaction would repeat identical work. A five-minute cache bounds the normal visibility delay for a particular query after a committed update. The banner uses the most recent successful **sync**, not the time a visitor opened the page. See the code tour and direct database checks for the implementation.
+
+**Current host:** Railway (service `catalogue-preview`) serves one exact commit, deployed by SHA. Railway's auto-deploy watches only `requirements-app.txt` on `main`, so pushing a branch does not change the site. This PR's head, `ff41551`, was deployed on Dec 1, 2026. From then on the site runs the head of `milestone-6`, which contains every commit in this PR. The first visit after an idle period may take longer while the service starts. The public views use only the `APP_DATABASE_URL` reader secret. Do not copy a general-purpose `.env`, owner URL or writer URI into the service. A green health endpoint checks that Streamlit started, not that the catalogue can reach its database. See [the live comparison](docs/app_verification.md#public-https-check-november-29-2026).
+
+**Domain and course scope:** `catalog.dmich.dev` is a subdomain; its CNAME points to the Railway service and its ownership TXT record verifies the domain. The parent domain and mail records are separate. The course prompt names Render and `main`; `render.yaml` remains available for that deployment path. This Railway PR deployment is not evidence of an approved hosting substitution or a deployment from `main`. See [review scope](docs/m4_release_scope.md) for attribution and display limits.
 
 ---
 
