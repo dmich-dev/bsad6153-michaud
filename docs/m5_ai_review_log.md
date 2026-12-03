@@ -14,3 +14,11 @@
 **Still DJ's:** create the provider key and set it, `APP_PASSWORD` and the model name privately on the host; run and grade the evaluation; try the five break-it inputs; record the screencast.
 
 **Changed after a live miss (December 1).** On the deployed site, "where does opus5.5 rank in the catalogue?" got the answer that the catalogue has no such entry. That was wrong: `anthropic/claude-opus-5.5` is listed. The search matched the user's exact text, and `opus5.5` without the hyphen is not part of `claude-opus-5.5`. `lookup_models` now also compares letters and digits only, so `opus5.5`, `opus 5.5` and `claude-opus-5.5` all find it. A search containing no letters or digits still matches nothing. Tests in `qa/m5_offline.py` were written first and failed before the change.
+
+**Changed after DJ's live use (December 1): vague questions and the model.** DJ used the deployed chatbot for real decisions and saw three problems: it refused "best coding agent" and "are they capable?" outright, called the five cheapest models "smart", and never surfaced frontier models. He asked for it to handle ambiguous requests with more reasoning, not literal matching, and chose to move from `openai/gpt-4.1-mini` to `anthropic/claude-haiku-5.5`. The assistant implemented his request in commit `4a5392e` (tests first in `qa/m5_offline.py`):
+
+- `shortlist_models` gained four validated parameters: `sort` (only the fixed `catalogue.SHORTLIST_ORDER` choices), `providers` (1 to 12 lab names, pattern-checked and bound as a parameter), `reasoning_only` and `exclude_variants` (`app/chat_tools.py`, lines 118 to 146). The model still cannot write SQL.
+- Prompt rules 4 and 5 turn vague words into stated filters ("large context" means at least 400,000 tokens) and answer "best" or "frontier" questions with labelled proxies after saying the catalogue has no quality data (`app/chatbot.py`, lines 91 to 101).
+- Numbers the model chose as tool arguments now count as grounded, so a stated filter no longer triggers a false warning.
+
+**Assistant mistake in that change.** The assistant first used `sort=highest_price` as the "frontier" proxy. Older models are often priced higher than newer ones, so it surfaced legacy models. Commit `6e56ffd` switched the proxy to the newest entries from major labs with duplicates hidden.
