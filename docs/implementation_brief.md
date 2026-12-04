@@ -64,7 +64,7 @@ Project records. (2026). Baseline log and retained M2/M3 review evidence.
 
 # 7.3 Governance and User Test Review
 
-> **DRAFT FOR DJ (December 2026).** Part A and Part D are AIAS 3 (AI collaboration): Hermes drafted them from the repository and the test output, and DJ checks every row. Parts B and C are AIAS 1 (No AI): **only DJ writes them.** Part E is DJ's judgment, written after B and C.
+> **DRAFT FOR DJ (December 2026).** Part A and Part D are AIAS 3 (AI collaboration): Hermes drafted them from the repository and the test output, and DJ checks every row. Parts B and C are AIAS 1 (No AI): **only DJ writes them.** Part E is a Hermes draft, written under the instructor's in-person allowance for AI drafts (reported by DJ on Dec 3); DJ revises it after B and C and owns the conclusion.
 
 ## Part A: Permissions matrix
 
@@ -133,4 +133,12 @@ Changing or deleting catalogue data, or approving a proposal without a person, w
 
 ## Part E: Revised value hypothesis
 
-*DJ writes this after Parts B and C. Inputs to weigh: the 4.3 target (a 20% lower median selection time with no drop in correct selections), the usage-log times, which parts were actually used, M5 and M6 accuracy, cost per answer and per run, and what the tester said.*
+*Hermes draft for DJ to revise. Brackets mark evidence that doesn't exist yet; fill them or cut the sentence.*
+
+**Verdict: the 4.3 target was the wrong measure, not too ambitious.** I set out to cut median selection time by 20% with no drop in correct selections. I can't test that. My Milestone 1 baseline has one reconstructed entry with no time recorded (`docs/baseline_log.md`), and my two real uses since launch were each about 30 minutes, estimated rather than timed (`docs/usage_log.md`). A time target with no measured before is not a target.
+
+**Where the value actually comes from.** Both logged uses went to the chatbot and the agent, not the plain tables. But when I needed to trust a number, I went back to the tables: in my Milestone 4 screencast I matched query output for `tencent/hy4` against the site's tables. The fresh, sourced catalogue is the core, and the chatbot is a faster way into it. [Milestone 5 golden accuracy: __ of 15, graded by me.] [Milestone 6 agent: __ of __ tasks passed; the one real run, on Dec 2, was left as a proposal.] [Tester: what Jonathan trusted and what he didn't.]
+
+**Cost is not the constraint.** One live answer on Dec 1 cost $0.00085, with the earlier model. [Measured average per answer and per agent run from the Milestone 5 and 6 results.] At my usage, the monthly model bill rounds to cents, and the real cost is my time checking answers.
+
+**Revised hypothesis.** For a model-selection question, the site gets me to a shortlist I trust enough to act on, with every number traceable to the catalogue. I'll measure it by timing each decision in the usage log from the first question to the final pick, and counting how often I had to correct the chatbot. [Keep the agent in scope only if the Milestone 6 results support it.]
