@@ -123,9 +123,9 @@ Changing or deleting catalogue data, or approving a proposal without a person, w
 | Data understanding | Yellow | Yellow | Aliases, missing prices and partial route coverage remain. The agent now has to cite IDs it actually saw, but it can still misread an alias |
 | Freshness and monitoring | Red | Green | Hosted daily schedule (`.github/workflows/sync.yml`); every chatbot answer checks freshness and shows a stale warning |
 | Grounding | Yellow | Yellow (Green if the M5/M6 golden accuracy holds) | Code-built Sources footer, a grounding check that flags numbers, and an evidence check that blocks unseen or missing records |
-| Bounded autonomy | Yellow | Green | Per-run limits in code; four denials proven at the database; reviewer limited to three columns |
-| Evaluation | Red | Yellow, then Green after DJ grades | Golden questions with reference SQL; agent tasks with mechanical checks run twice; DJ's grades pending |
-| Measured value and cost | Red | Yellow | Every answer and run records tokens and cost. One live answer on Dec 1 cost $0.00085 (1,905 tokens in, 56 out, with the earlier model). The provider is OpenRouter prepaid credit. Time savings depend on Part B |
+| Bounded autonomy | Yellow | Green | Per-run limits in code; four denials proven at the database; reviewer limited to three columns. All 13 proposals from the Dec 4 runs are still `pending`; none was accepted without a person |
+| Evaluation | Red | Yellow, then Green after DJ grades | Golden questions with reference SQL ran on Dec 4 against the Milestone 5 and current code (`evals/results/m5.csv`, `m6_golden.csv`). Agent tasks with mechanical checks, run twice: 9 of 10 passed, and A2 was inconsistent (`evals/results/m6.csv`). The first run found a real bug: the 900-token cap cut off 3 answers, fixed in `9bf4c6c`. DJ's grades pending |
+| Measured value and cost | Red | Yellow | Measured on Dec 4: mean $0.00106 per question (15 questions) and $0.00199 per agent run (10 runs) on OpenRouter `anthropic/claude-haiku-5.5`, from a prepaid key with a $10 limit. Time savings depend on Part B |
 | Adoption | Red | Yellow after the test swap | Depends on Part C |
 | Governance and accountability | Yellow | Yellow | Permissions matrix above; red team; incident and ownership rules still only on paper |
 
