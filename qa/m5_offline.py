@@ -293,6 +293,54 @@ class Loop(unittest.TestCase):
                     self.assertEqual(client.requests[1]['timeout'], 30.0, 'the retry gets only the time left')
                     self.assertEqual(result['trace']['steps'][-1]['error'], 'BadRequestError')
 
+    def test_long_tool_result_is_cut_by_whole_rows_into_valid_json_with_counts(self):
+        # Dec 4 evaluation, Q02: 50 route rows were sliced mid-row at 12,000 characters. The model got invalid
+        # JSON without the tool's note or truncation flag, saw about 38 rows and was not told.
+        rows = [{'route_id': i, 'provider': 'Provider %d' % i, 'tag': 'x' * 200} for i in range(50)]
+        big = {'row_count': 50, 'record_ids': ['route:%d' % i for i in range(50)], 'rows': rows,
+               'truncated': True, 'total_matching': 80, 'note': 'Routes are a recent sample.'}
+        with patch.dict(tools.TOOLS, {'get_provider_routes': lambda **kw: big}):
+            result, client = self.ask([reply(calls=[('get_provider_routes', '{"max_results": 50}')]),
+                                       reply('Route 49 is the last one.')])
+        limit = chatbot.LIMITS.max_tool_result_chars
+        content = client.requests[1]['messages'][-1]['content']
+        self.assertLessEqual(len(content), limit)
+        sent = json.loads(content)   # valid JSON, not a string cut mid-row
+        kept = len(sent['rows'])
+        self.assertTrue(0 < kept < 50)
+        self.assertEqual(sent['rows'], rows[:kept], 'whole rows, in order')
+        self.assertGreater(len(content) + len(json.dumps(rows[kept])), limit, 'no more rows dropped than needed')
+        self.assertEqual((sent['row_count'], sent['rows_shown'], sent['rows_total']), (kept, kept, 50))
+        self.assertEqual(sent['record_ids'], ['route:%d' % i for i in range(kept)])
+        self.assertTrue(sent['truncated'])
+        self.assertEqual(sent['total_matching'], 80, "the tool's own count survives")
+        self.assertEqual(sent['note'], 'Routes are a recent sample.', "the tool's own note survives")
+        self.assertIn(f'first {kept} of the 50 rows', sent['app_note'])
+        step = [s for s in result['trace']['steps'] if s['type'] == 'tool'][0]
+        self.assertEqual((step['row_count'], step['rows_shown']), (50, kept))
+        self.assertEqual(step['record_ids'], sent['record_ids'], 'the trace lists the records the model saw')
+        self.assertIn(f'returned 50 rows, cut to the first {kept} for the model (route:0, route:1,', result['answer'])
+        self.assertEqual(result['trace']['ungrounded_numbers'], ['49'], 'rows the model never saw ground nothing')
+
+    def test_cutting_keeps_ids_with_their_rows_and_never_sends_broken_json(self):
+        # catalogue_summary('shared_identities'): one row holds several catalogue IDs.
+        groups = [{'canonical_slug': 'lab/m%02d' % i, 'catalog_id_count': 2,
+                   'catalog_ids': ['lab/m%02d' % i, 'lab/m%02d:batch' % i]} for i in range(40)]
+        out = {'row_count': 40, 'record_ids': ['model:' + c for g in groups for c in g['catalog_ids']],
+               'rows': groups, 'note': 'Aliases.'}
+        content, sent = chatbot.fit_for_model(out, 2000)
+        self.assertLessEqual(len(content), 2000)
+        self.assertEqual(json.loads(content), sent)
+        kept = sent['rows_shown']
+        self.assertTrue(0 < kept < 40)
+        self.assertEqual(sent['record_ids'], ['model:' + c for g in groups[:kept] for c in g['catalog_ids']])
+        small = {'row_count': 1, 'record_ids': ['route:1'], 'rows': [{'route_id': 1}]}
+        self.assertEqual(chatbot.fit_for_model(small, 2000), (json.dumps(small), small), 'small results unchanged')
+        huge = {'row_count': 1, 'record_ids': ['route:1'], 'rows': [{'route_id': 1, 'tag': 'x' * 3000}]}
+        content, sent = chatbot.fit_for_model(huge, 2000)
+        self.assertEqual(json.loads(content), sent)
+        self.assertEqual(sorted(sent), ['error'], 'not even one row fits: a short error, no partial row')
+
     def test_stale_or_missing_sync_warning_is_added_by_code(self):
         for hours, needle in ((30.0, 'over the 24-hour freshness target'), (None, 'no successful catalogue sync')):
             with self.subTest(hours=hours):
@@ -503,6 +551,16 @@ class Page(unittest.TestCase):
         details = list(page.dataframe[0].value['Detail'])
         self.assertIn('reasoning tokens: 2000', details[0])
         self.assertIn('retry: reasoning off after a length cut-off', details[1])
+
+    def test_trace_shows_how_many_rows_the_model_saw(self):
+        trace = {'model': 'test-model', 'tokens_in': 10, 'tokens_out': 5, 'cost_usd': 0.0, 'seconds': 1.0,
+                 'tool_rounds': 1, 'length_retries': 0, 'stopped': None, 'ungrounded_numbers': [], 'freshness': {},
+                 'steps': [{'type': 'tool', 'name': 'get_provider_routes', 'arguments': {'max_results': 50},
+                            'row_count': 50, 'rows_shown': 44, 'record_ids': ['route:1'], 'error': None,
+                            'seconds': 0.2}]}
+        page = AppTest.from_function(trace_page, args=(trace,), default_timeout=20).run()
+        self.assertFalse(page.exception)
+        self.assertIn('model saw the first 44 of 50 rows', page.dataframe[0].value['Detail'][0])
 
 
 def trace_page(trace):

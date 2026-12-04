@@ -82,8 +82,12 @@ def show_trace(trace):
                              "Seconds": step["seconds"]})
             else:
                 ids = step.get("record_ids") or []
-                rows.append({"Step": f"Tool: {step['name']}",
-                             "Detail": json.dumps(step.get("arguments", {})) + (f" ERROR: {step['error']}" if step.get("error") else ""),
+                detail = json.dumps(step.get("arguments", {}))
+                if step.get("rows_shown") is not None:
+                    detail += f" (model saw the first {step['rows_shown']} of {step.get('row_count')} rows)"
+                if step.get("error"):
+                    detail += f" ERROR: {step['error']}"
+                rows.append({"Step": f"Tool: {step['name']}", "Detail": detail,
                              "Rows": step.get("row_count"),
                              "Record IDs": ", ".join(ids[:8]) + (f" +{len(ids) - 8}" if len(ids) > 8 else ""),
                              "Tokens in/out": "", "Seconds": step.get("seconds")})

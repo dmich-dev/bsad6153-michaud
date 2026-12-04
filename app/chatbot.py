@@ -196,7 +196,8 @@ def sources_footer(tool_steps):
     for step in used:
         ids = step["record_ids"]
         shown = ", ".join(ids[:5]) + (f", +{len(ids) - 5} more" if len(ids) > 5 else "")
-        parts.append(f"{_call_label(step)} returned {step['row_count']} rows" + (f" ({shown})" if ids else ""))
+        cut = f", cut to the first {step['rows_shown']} for the model" if "rows_shown" in step else ""
+        parts.append(f"{_call_label(step)} returned {step['row_count']} rows{cut}" + (f" ({shown})" if ids else ""))
     return "Sources: " + "; ".join(parts) + "."
 
 
@@ -214,6 +215,37 @@ LENGTH_RETRY = "reasoning off after a length cut-off"
 def _client(provider):
     return openai.OpenAI(api_key=provider.api_key, base_url=provider.base_url,
                          timeout=LIMITS.request_timeout_s, max_retries=0)
+
+
+def fit_for_model(output, limit):
+    """Tool output as JSON for the model, at most `limit` characters. Returns (content, what was sent).
+
+    A result that is too long loses whole rows from the end (never part of a row), so it stays valid JSON.
+    It keeps the tool's own fields (note, truncated, total_matching), its record_ids match the rows sent,
+    and rows_shown, rows_total and app_note say what was left out.
+    """
+    content = json.dumps(output, default=str)
+    if len(content) <= limit:
+        return content, output
+    rows = output.get("rows") if isinstance(output, dict) else None
+    ids = output.get("record_ids") if isinstance(output, dict) else None
+    if isinstance(rows, list) and isinstance(ids, list):
+        for keep in range(len(rows) - 1, 0, -1):
+            if len(ids) == len(rows):
+                kept_ids = ids[:keep]
+            else:   # one row can hold several IDs (shared_identities): keep the IDs named in the rows kept
+                kept_text = json.dumps(rows[:keep], default=str)
+                kept_ids = [i for i in ids if json.dumps(str(i).split(":", 1)[-1]) in kept_text]
+            sent = dict(output, row_count=keep, record_ids=kept_ids, rows=rows[:keep], truncated=True,
+                        rows_shown=keep, rows_total=len(rows),
+                        app_note=f"The app cut this result to the first {keep} of the {len(rows)} rows the tool "
+                                 f"returned, to fit its {limit:,}-character limit. row_count, rows and "
+                                 f"record_ids cover only the rows shown.")
+            content = json.dumps(sent, default=str)
+            if len(content) <= limit:
+                return content, sent
+    sent = {"error": "The tool result was too large for the app's limit. Ask for fewer rows."}
+    return json.dumps(sent), sent
 
 
 def _run_tool(name, raw_arguments):
@@ -384,12 +416,14 @@ def answer(question, history=(), *, client=None, provider=None, limits=LIMITS, n
             step["round"] = round_number
             trace["steps"].append(step)
             tool_steps.append(step)
+            content, sent = fit_for_model(output, limits.max_tool_result_chars)
+            if not step["error"] and "error" in sent:
+                step["error"] = "result too large for the app's limit"
+            elif "rows_shown" in sent:   # the trace and the Sources line describe what the model was shown
+                step["rows_shown"], step["record_ids"] = sent["rows_shown"], sent["record_ids"]
             if not step["error"]:
-                tool_outputs.append(output)
+                tool_outputs.append(sent)
                 tool_outputs.append(step["arguments"])   # a stated filter ("at least 400,000") is grounded
-            content = json.dumps(output, default=str)
-            if len(content) > limits.max_tool_result_chars:
-                content = content[:limits.max_tool_result_chars] + ' ... [truncated by the app]"'
             messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
 
     model_text = _strip_model_sources(text)
