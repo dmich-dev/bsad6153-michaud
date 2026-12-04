@@ -22,3 +22,5 @@
 - Numbers the model chose as tool arguments now count as grounded, so a stated filter no longer triggers a false warning.
 
 **Assistant mistake in that change.** The assistant first used `sort=highest_price` as the "frontier" proxy. Older models are often priced higher than newer ones, so it surfaced legacy models. Commit `6e56ffd` switched the proxy to the newest entries from major labs with duplicates hidden.
+
+**Found by the evaluation (December 4): the response cap was too small for the model.** The first OpenRouter run of the 15 golden questions (`evals/results/m5.csv`) cut off Q02, Q03 and Q04. The provider's token counts show why. On Q02, the final call used all 900 tokens on hidden reasoning and returned no visible text. The assistant had set the 900 cap before the switch to `anthropic/claude-haiku-5.5`, and didn't carry over the 2,000-token fix it had already made for the agent (`app/shortlist_agent.py`, line 28). Raising the chatbot's cap to 2,000 produced a complete Q02 answer for about $0.0004 more. Q02, Q03 and Q04 were rerun after the fix (`evals/results/m5_after_fix.csv`). The original results stay as graded evidence.

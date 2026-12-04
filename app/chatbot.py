@@ -22,7 +22,8 @@ import chat_tools
 class Limits:
     max_question_chars: int = 1000      # longer questions are refused before any model call
     max_messages_per_session: int = 20  # enforced by the app per signed-in session
-    max_tokens: int = 900               # cap on each model response (reasoning models count thinking here)
+    max_tokens: int = 2000              # cap on each model response; reasoning models count hidden thinking
+                                        # here, and 900 left Haiku 5.5 no room to answer (evals/results/m5.csv Q02-Q04)
     max_tool_rounds: int = 5            # model turns that may call tools; then it must answer
     max_tool_calls_per_round: int = 4
     max_history_messages: int = 6       # earlier turns sent back for context

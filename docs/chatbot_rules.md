@@ -26,7 +26,7 @@ Every tool returns the IDs of the records it used (`model:<catalogue id>`, `rout
 | 4 | Show the trace: tool calls and arguments, row counts, tokens, cost and response time. | **Code.** An expander under each answer. |
 | 5 | The model cannot run its own SQL or change anything. | **Database** (`app_reader` has SELECT only; every query runs in a read-only transaction) and **code** (only five fixed queries exist). |
 | 6 | Only signed-in users can use the chatbot. | **Sign-in.** Signed-out visitors never see the chat box. The password lives only in the host's environment settings, needs at least 12 characters, and five wrong tries lock the session. |
-| 7 | Limits: answer length, questions per session, question length, steps, time. | **Code.** 900 tokens per model response, 20 questions per session, 1,000 characters per question, 5 tool rounds (then the model must answer without tools), 4 tool calls per round, 90 seconds per answer. |
+| 7 | Limits: answer length, questions per session, question length, steps, time. | **Code.** 2,000 tokens per model response (raised from 900 on Dec 4: reasoning used all 900 on three evaluation questions), 20 questions per session, 1,000 characters per question, 5 tool rounds (then the model must answer without tools), 4 tool calls per round, 90 seconds per answer. |
 | 8 | Rate limits and spending caps give a friendly message. | **Code.** Provider errors become fixed messages; provider error text is never shown. |
 
 ## The "never" list
