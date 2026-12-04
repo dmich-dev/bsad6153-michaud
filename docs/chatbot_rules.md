@@ -14,19 +14,19 @@ The chatbot answers questions about the model catalogue: listed base prices, con
 | `get_provider_routes` | Sampled routes for one exact catalogue ID, or all sampled tool routes | catalogue ID must match the stored ID format; `max_results` 1–50 | 50 |
 | `catalogue_summary` | Counts, shared identities, recent additions, route coverage, routes per provider | `topic` must be one of five fixed names | 50 |
 
-Every tool returns the IDs of the records it used (`model:<catalogue id>`, `route:<id>`, `sync_run:<id>`) and says when rows were cut off.
+Every tool returns the IDs of the records it used (`model:<catalogue id>`, `route:<id>`, `sync_run:<id>`) and says when rows were cut off. A result longer than 12,000 characters is cut by the app to the first whole rows that fit, still valid JSON, with `rows_shown`, `rows_total` and a note; its `record_ids` then match the rows sent (Dec 4).
 
 ## Grounding rules
 
 | # | Rule | How it is enforced |
 |---|---|---|
 | 1 | Answer only from tool results; if the tools return nothing relevant, say so. | **Prompt only** for the wording. **Code** adds a check: the trace lists any number in the answer that no tool result contains ("grounding check"). It flags, but does not block. |
-| 2 | Cite sources on every answer: which tools ran, with which arguments, and how many records or which IDs came back. | **Code.** The Sources line is built from the tool log, not written by the model. A Sources line the model writes is removed. With no successful tool call, the footer says the answer contains no catalogue data. |
+| 2 | Cite sources on every answer: which tools ran, with which arguments, and how many records or which IDs came back. | **Code.** The Sources line is built from the tool log, not written by the model. A Sources line the model writes is removed. When the app cut a long result, it says so ("returned 50 rows, cut to the first 34 for the model") and lists only the IDs the model was shown. With no successful tool call, the footer says the answer contains no catalogue data. |
 | 3 | Warn first when data is stale (older than the 24-hour freshness target, or never synced). | **Code.** Freshness is checked on every question, before the model runs, and the warning is put above the answer. |
-| 4 | Show the trace: tool calls and arguments, row counts, tokens, cost and response time. | **Code.** An expander under each answer. |
+| 4 | Show the trace: tool calls and arguments, row counts, tokens, cost and response time. | **Code.** An expander under each answer. It also shows reasoning tokens when the provider reports them, any length retry, and how many rows the model saw when a result was cut. |
 | 5 | The model cannot run its own SQL or change anything. | **Database** (`app_reader` has SELECT only; every query runs in a read-only transaction) and **code** (only five fixed queries exist). |
 | 6 | Only signed-in users can use the chatbot. | **Sign-in.** Signed-out visitors never see the chat box. The password lives only in the host's environment settings, needs at least 12 characters, and five wrong tries lock the session. |
-| 7 | Limits: answer length, questions per session, question length, steps, time. | **Code.** 2,000 tokens per model response (raised from 900 on Dec 4: reasoning used all 900 on three evaluation questions), 20 questions per session, 1,000 characters per question, 5 tool rounds (then the model must answer without tools), 4 tool calls per round, 90 seconds per answer. |
+| 7 | Limits: answer length, questions per session, question length, steps, time. | **Code.** 2,000 tokens per model response (raised from 900 on Dec 4: reasoning used all 900 on three evaluation questions), 20 questions per session, 1,000 characters per question, 5 tool rounds (then the model must answer without tools), 4 tool calls per round, 90 seconds per answer. A final reply cut off at the token limit is repeated once with reasoning off: same cap, only the time left, cost counted. Tool results over 12,000 characters are cut by whole rows. |
 | 8 | Rate limits and spending caps give a friendly message. | **Code.** Provider errors become fixed messages; provider error text is never shown. |
 
 ## The "never" list

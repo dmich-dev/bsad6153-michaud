@@ -196,7 +196,8 @@ def sources_footer(tool_steps):
     for step in used:
         ids = step["record_ids"]
         shown = ", ".join(ids[:5]) + (f", +{len(ids) - 5} more" if len(ids) > 5 else "")
-        parts.append(f"{_call_label(step)} returned {step['row_count']} rows" + (f" ({shown})" if ids else ""))
+        cut = f", cut to the first {step['rows_shown']} for the model" if "rows_shown" in step else ""
+        parts.append(f"{_call_label(step)} returned {step['row_count']} rows{cut}" + (f" ({shown})" if ids else ""))
     return "Sources: " + "; ".join(parts) + "."
 
 
@@ -207,9 +208,44 @@ def _strip_model_sources(text):
 
 # --- the loop ----------------------------------------------------------------------------
 
+NO_REASONING = {"reasoning": {"enabled": False}}  # OpenRouter's switch, used only by the one length retry
+LENGTH_RETRY = "reasoning off after a length cut-off"
+
+
 def _client(provider):
     return openai.OpenAI(api_key=provider.api_key, base_url=provider.base_url,
                          timeout=LIMITS.request_timeout_s, max_retries=0)
+
+
+def fit_for_model(output, limit):
+    """Tool output as JSON for the model, at most `limit` characters. Returns (content, what was sent).
+
+    A result that is too long loses whole rows from the end (never part of a row), so it stays valid JSON.
+    It keeps the tool's own fields (note, truncated, total_matching), its record_ids match the rows sent,
+    and rows_shown, rows_total and app_note say what was left out.
+    """
+    content = json.dumps(output, default=str)
+    if len(content) <= limit:
+        return content, output
+    rows = output.get("rows") if isinstance(output, dict) else None
+    ids = output.get("record_ids") if isinstance(output, dict) else None
+    if isinstance(rows, list) and isinstance(ids, list):
+        for keep in range(len(rows) - 1, 0, -1):
+            if len(ids) == len(rows):
+                kept_ids = ids[:keep]
+            else:   # one row can hold several IDs (shared_identities): keep the IDs named in the rows kept
+                kept_text = json.dumps(rows[:keep], default=str)
+                kept_ids = [i for i in ids if json.dumps(str(i).split(":", 1)[-1]) in kept_text]
+            sent = dict(output, row_count=keep, record_ids=kept_ids, rows=rows[:keep], truncated=True,
+                        rows_shown=keep, rows_total=len(rows),
+                        app_note=f"The app cut this result to the first {keep} of the {len(rows)} rows the tool "
+                                 f"returned, to fit its {limit:,}-character limit. row_count, rows and "
+                                 f"record_ids cover only the rows shown.")
+            content = json.dumps(sent, default=str)
+            if len(content) <= limit:
+                return content, sent
+    sent = {"error": "The tool result was too large for the app's limit. Ask for fewer rows."}
+    return json.dumps(sent), sent
 
 
 def _run_tool(name, raw_arguments):
@@ -253,6 +289,12 @@ def _usage(response):
     return (getattr(usage, "prompt_tokens", 0) or 0), (getattr(usage, "completion_tokens", 0) or 0)
 
 
+def _reasoning_tokens(response):
+    """Hidden reasoning tokens inside completion_tokens, when the provider reports them (OpenRouter does)."""
+    details = getattr(getattr(response, "usage", None), "completion_tokens_details", None)
+    return getattr(details, "reasoning_tokens", None)
+
+
 def _provider_error(error):
     if isinstance(error, openai.RateLimitError):
         return ChatRefused("rate_limit", "The AI provider's rate or spending limit was reached. Please wait a "
@@ -285,7 +327,7 @@ def answer(question, history=(), *, client=None, provider=None, limits=LIMITS, n
     started = time.monotonic()
     now = now or datetime.now(timezone.utc)
     trace = {"model": provider.model, "question_chars": len(question), "steps": [],
-             "tokens_in": 0, "tokens_out": 0, "stopped": None}
+             "tokens_in": 0, "tokens_out": 0, "stopped": None, "length_retries": 0}
     try:
         freshness = chat_tools.get_data_freshness(now=now)   # checked by code on every answer
     except catalogue.CatalogueUnavailable:
@@ -299,29 +341,57 @@ def answer(question, history=(), *, client=None, provider=None, limits=LIMITS, n
     messages.append({"role": "user", "content": question})
 
     tool_steps, tool_outputs, text = [], [], ""
+    no_reasoning = False   # set by the one length retry below and kept for the rest of this answer
+
+    def ask_model(round_number, allow_tools, retry=None, timeout=None):
+        """One model call, added to the trace and to the token totals (so to the cost)."""
+        call_started = time.monotonic()
+        extra: dict[str, Any] = {"extra_body": NO_REASONING} if no_reasoning else {}
+        if timeout is not None:
+            extra["timeout"] = timeout
+        response = client.chat.completions.create(
+            model=provider.model, messages=messages, max_tokens=limits.max_tokens, temperature=0,
+            tools=chat_tools.SCHEMAS,  # type: ignore[arg-type]
+            tool_choice="auto" if allow_tools else "none", **extra)
+        tokens_in, tokens_out = _usage(response)
+        trace["tokens_in"] += tokens_in
+        trace["tokens_out"] += tokens_out
+        choice = response.choices[0]
+        calls = list(getattr(choice.message, "tool_calls", None) or [])
+        step = {"type": "llm", "round": round_number, "tokens_in": tokens_in, "tokens_out": tokens_out,
+                "reasoning_tokens": _reasoning_tokens(response), "finish_reason": choice.finish_reason,
+                "tool_calls": len(calls), "seconds": round(time.monotonic() - call_started, 3)}
+        if retry:
+            step["retry"] = retry
+        trace["steps"].append(step)
+        return choice, calls
+
     for round_number in range(1, limits.max_tool_rounds + 2):
         if time.monotonic() - started > limits.max_seconds:
             trace["stopped"] = "time limit"
             break
         allow_tools = round_number <= limits.max_tool_rounds
-        call_started = time.monotonic()
         try:
-            response = client.chat.completions.create(
-                model=provider.model, messages=messages, max_tokens=limits.max_tokens, temperature=0,
-                tools=chat_tools.SCHEMAS,  # type: ignore[arg-type]
-                tool_choice="auto" if allow_tools else "none")
+            choice, calls = ask_model(round_number, allow_tools)
         except openai.OpenAIError as error:
             trace["stopped"] = f"provider error: {type(error).__name__}"
             raise _provider_error(error) from None
-        tokens_in, tokens_out = _usage(response)
-        trace["tokens_in"] += tokens_in
-        trace["tokens_out"] += tokens_out
-        choice = response.choices[0]
+        remaining = limits.max_seconds - (time.monotonic() - started)
+        if not calls and choice.finish_reason == "length" and not trace["length_retries"] and remaining > 0:
+            # Hidden reasoning counts toward max_tokens and can use all of it (Dec 4 evaluation, Q02: 0 visible
+            # characters). Repeat the same call once with reasoning off: same cap, only the time left, counted.
+            trace["length_retries"] += 1
+            no_reasoning = True
+            retry_started = time.monotonic()
+            try:
+                choice, calls = ask_model(round_number, allow_tools, retry=LENGTH_RETRY,
+                                          timeout=min(limits.request_timeout_s, remaining))
+            except openai.OpenAIError as error:   # a failed retry keeps the cut-off reply, as before the retry
+                trace["steps"].append({"type": "llm", "round": round_number, "tokens_in": 0, "tokens_out": 0,
+                                       "reasoning_tokens": None, "finish_reason": None, "tool_calls": 0,
+                                       "seconds": round(time.monotonic() - retry_started, 3),
+                                       "retry": LENGTH_RETRY, "error": type(error).__name__})
         message = choice.message
-        calls = list(getattr(message, "tool_calls", None) or [])
-        trace["steps"].append({"type": "llm", "round": round_number, "tokens_in": tokens_in,
-                               "tokens_out": tokens_out, "finish_reason": choice.finish_reason,
-                               "tool_calls": len(calls), "seconds": round(time.monotonic() - call_started, 3)})
         if not calls:
             text = message.content or ""
             if choice.finish_reason == "length":
@@ -346,12 +416,14 @@ def answer(question, history=(), *, client=None, provider=None, limits=LIMITS, n
             step["round"] = round_number
             trace["steps"].append(step)
             tool_steps.append(step)
+            content, sent = fit_for_model(output, limits.max_tool_result_chars)
+            if not step["error"] and "error" in sent:
+                step["error"] = "result too large for the app's limit"
+            elif "rows_shown" in sent:   # the trace and the Sources line describe what the model was shown
+                step["rows_shown"], step["record_ids"] = sent["rows_shown"], sent["record_ids"]
             if not step["error"]:
-                tool_outputs.append(output)
+                tool_outputs.append(sent)
                 tool_outputs.append(step["arguments"])   # a stated filter ("at least 400,000") is grounded
-            content = json.dumps(output, default=str)
-            if len(content) > limits.max_tool_result_chars:
-                content = content[:limits.max_tool_result_chars] + ' ... [truncated by the app]"'
             messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
 
     model_text = _strip_model_sources(text)
