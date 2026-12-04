@@ -210,6 +210,9 @@ class Loop(unittest.TestCase):
         self.assertEqual(trace['ungrounded_numbers'], [])
         first = client.requests[0]
         self.assertEqual(first['max_tokens'], chatbot.LIMITS.max_tokens)
+        # Dec 4 evaluation: Haiku 5.5 spent all 900 tokens of the old cap on hidden reasoning for Q02 and Q03
+        # (0 visible characters) and most of it on Q04 (evals/results/m5.csv). The agent already uses 2,000.
+        self.assertGreaterEqual(chatbot.LIMITS.max_tokens, 2000)
         self.assertEqual(first['temperature'], 0)
         self.assertEqual(first['tool_choice'], 'auto')
         self.assertNotIn(KEY, json.dumps(client.requests), 'the key never goes into a prompt')

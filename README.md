@@ -101,7 +101,7 @@ every command before you approve it, and keep auto-approve off.
 
 **Tools:** five read-only tools in `app/chat_tools.py`, each a fixed parameterized query as `app_reader`. The model never writes SQL. See `docs/chatbot_rules.md` for the rules, the never list and what enforces each one.
 
-**Limits in code:** 900 tokens per response, 20 questions per session, 1,000 characters per question, 5 tool rounds, 90 seconds per answer, and friendly messages for rate limits and spending caps.
+**Limits in code:** 2,000 tokens per response (hidden reasoning counts toward it), 20 questions per session, 1,000 characters per question, 5 tool rounds, 90 seconds per answer, and friendly messages for rate limits and spending caps.
 
 **Run locally:** install `requirements-app.txt`, put the reader URL, `APP_PASSWORD` and the three `LLM_` values in your environment, then `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`.
 
