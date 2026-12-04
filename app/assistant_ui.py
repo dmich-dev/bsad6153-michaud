@@ -70,8 +70,14 @@ def show_trace(trace):
         rows = []
         for step in trace.get("steps", []):
             if step["type"] == "llm":
-                rows.append({"Step": f"Model turn {step['round']}", "Detail": f"finish: {step['finish_reason']}, "
-                             f"tool calls: {step['tool_calls']}", "Rows": None,
+                detail = f"finish: {step['finish_reason']}, tool calls: {step['tool_calls']}"
+                if step.get("reasoning_tokens") is not None:
+                    detail += f", reasoning tokens: {step['reasoning_tokens']}"
+                if step.get("retry"):
+                    detail += f", retry: {step['retry']}"
+                if step.get("error"):
+                    detail += f" ERROR: {step['error']}"
+                rows.append({"Step": f"Model turn {step['round']}", "Detail": detail, "Rows": None,
                              "Record IDs": "", "Tokens in/out": f"{step['tokens_in']}/{step['tokens_out']}",
                              "Seconds": step["seconds"]})
             else:

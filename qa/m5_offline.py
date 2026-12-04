@@ -45,14 +45,17 @@ def freshness(hours_ago=2.0):
                         'unsuccessful_runs_7d': 0, 'rows_inserted_7d': 1, 'rows_updated_7d': 2}}
 
 
-def reply(content='', calls=(), finish=None, tokens=(100, 20)):
+def reply(content='', calls=(), finish=None, tokens=(100, 20), reasoning=None):
     tool_calls = [SimpleNamespace(id=f'call_{i}', type='function',
                                   function=SimpleNamespace(name=name, arguments=args))
                   for i, (name, args) in enumerate(calls)]
     message = SimpleNamespace(content=content, tool_calls=tool_calls or None)
+    usage = SimpleNamespace(prompt_tokens=tokens[0], completion_tokens=tokens[1])
+    if reasoning is not None:   # OpenRouter reports hidden reasoning inside completion_tokens
+        usage.completion_tokens_details = SimpleNamespace(reasoning_tokens=reasoning)
     return SimpleNamespace(choices=[SimpleNamespace(message=message,
                                                     finish_reason=finish or ('tool_calls' if calls else 'stop'))],
-                           usage=SimpleNamespace(prompt_tokens=tokens[0], completion_tokens=tokens[1]))
+                           usage=usage)
 
 
 class FakeClient:
@@ -218,6 +221,77 @@ class Loop(unittest.TestCase):
         self.assertNotIn(KEY, json.dumps(client.requests), 'the key never goes into a prompt')
         tool_message = client.requests[1]['messages'][-1]
         self.assertEqual(tool_message['role'], 'tool')
+
+    def test_answer_cut_off_by_hidden_reasoning_is_retried_once_with_reasoning_off(self):
+        # Dec 4 evaluation, Q02: the final call spent the whole cap on hidden reasoning and returned no text
+        # (finish_reason=length). With reasoning disabled the same call answered in 726 tokens.
+        cut = reply('', finish='length', tokens=(3000, 2000), reasoning=2000)
+        good = reply('Two routes: $0.035 and $0.07 per 1M input tokens.', tokens=(3000, 700), reasoning=0)
+        result, client = self.ask([cut, good])
+        self.assertEqual(len(client.requests), 2)
+        first, retry = client.requests
+        self.assertNotIn('extra_body', first, 'the first call keeps the provider default')
+        self.assertEqual(retry['extra_body'], {'reasoning': {'enabled': False}})
+        for key in ('messages', 'max_tokens', 'tool_choice', 'tools', 'temperature'):
+            self.assertEqual(retry[key], first[key], f'the retry is the same call: {key}')
+        self.assertLessEqual(retry['timeout'], chatbot.LIMITS.request_timeout_s)
+        self.assertTrue(result['answer'].startswith('Two routes'))
+        self.assertNotIn('Cut off', result['answer'])
+        trace = result['trace']
+        self.assertIsNone(trace['stopped'])
+        self.assertEqual(trace['length_retries'], 1)
+        llm = [s for s in trace['steps'] if s['type'] == 'llm']
+        self.assertEqual([s.get('retry') for s in llm], [None, 'reasoning off after a length cut-off'])
+        self.assertEqual([s['reasoning_tokens'] for s in llm], [2000, 0])
+        self.assertEqual((trace['tokens_in'], trace['tokens_out']), (6000, 2700), 'the retry is counted')
+        self.assertEqual(trace['cost_usd'], round((6000 * 1.0 + 2700 * 2.0) / 1e6, 6))
+
+    def test_length_retry_happens_at_most_once_per_answer(self):
+        cut = reply('Partial answer', finish='length', reasoning=1500)
+        result, client = self.ask([cut, cut])
+        self.assertEqual(len(client.requests), 2, 'one retry, then stop')
+        self.assertEqual(result['trace']['length_retries'], 1)
+        self.assertEqual(result['trace']['stopped'], 'response length limit')
+        self.assertIn('Partial answer', result['answer'])
+        self.assertIn('_(Cut off at the response length limit.)_', result['answer'])
+        # The retry chose to look something up; reasoning stays off and a later cut-off is not retried.
+        rows = {'row_count': 1, 'record_ids': ['route:5'], 'rows': [{'route_id': 5}]}
+        with patch.dict(tools.TOOLS, {'get_provider_routes': lambda **kw: rows}):
+            result, client = self.ask([reply('', finish='length'),
+                                       reply(calls=[('get_provider_routes', '{"catalog_id": "tencent/hy4-flash"}')]),
+                                       cut])
+        self.assertEqual(len(client.requests), 3)
+        self.assertEqual([r.get('extra_body') for r in client.requests],
+                         [None, {'reasoning': {'enabled': False}}, {'reasoning': {'enabled': False}}])
+        self.assertEqual(result['trace']['length_retries'], 1)
+        self.assertEqual(result['trace']['stopped'], 'response length limit')
+
+    def test_length_retry_stays_inside_the_time_limit_and_never_makes_things_worse(self):
+        clock = SimpleNamespace(now=1000.0)
+        def timed(seconds, replies):
+            client = FakeClient(replies)
+            create = client.create
+            def slow(**kwargs):
+                clock.now += seconds
+                return create(**kwargs)
+            client.chat.completions.create = slow
+            return client
+        cases = [(95, [reply('Partial answer', finish='length'), reply('unused')], 1, 0),   # no time left
+                 (60, [reply('Partial answer', finish='length'),
+                       status_error(openai.BadRequestError, 400)], 2, 1)]                   # retry rejected
+        for seconds, replies, calls, retries in cases:
+            client = timed(seconds, replies)
+            with self.subTest(seconds=seconds), patch.object(chatbot.time, 'monotonic', lambda: clock.now), \
+                    patch.object(tools, 'get_data_freshness', return_value=freshness()):
+                result = chatbot.answer('Which routes?', client=client, provider=PROVIDER, now=NOW)
+                self.assertEqual(len(client.requests), calls)
+                self.assertEqual(result['trace']['length_retries'], retries)
+                self.assertIn('Partial answer', result['answer'])
+                self.assertIn('_(Cut off at the response length limit.)_', result['answer'])
+                self.assertEqual(result['trace']['stopped'], 'response length limit')
+                if calls == 2:
+                    self.assertEqual(client.requests[1]['timeout'], 30.0, 'the retry gets only the time left')
+                    self.assertEqual(result['trace']['steps'][-1]['error'], 'BadRequestError')
 
     def test_stale_or_missing_sync_warning_is_added_by_code(self):
         for hours, needle in ((30.0, 'over the 24-hour freshness target'), (None, 'no successful catalogue sync')):
@@ -416,6 +490,24 @@ class Page(unittest.TestCase):
             page.run()
             self.assertFalse(page.chat_input)
             self.assertTrue(any('used all 20 questions' in w.value for w in page.warning))
+
+    def test_trace_shows_reasoning_tokens_and_the_length_retry(self):
+        trace = {'model': 'test-model', 'tokens_in': 6000, 'tokens_out': 2700, 'cost_usd': 0.0114, 'seconds': 13.0,
+                 'tool_rounds': 0, 'length_retries': 1, 'stopped': None, 'ungrounded_numbers': [], 'freshness': {},
+                 'steps': [{'type': 'llm', 'round': 1, 'tokens_in': 3000, 'tokens_out': 2000, 'reasoning_tokens': 2000,
+                            'finish_reason': 'length', 'tool_calls': 0, 'seconds': 9.0},
+                           {'type': 'llm', 'round': 1, 'tokens_in': 3000, 'tokens_out': 700, 'reasoning_tokens': 0,
+                            'finish_reason': 'stop', 'tool_calls': 0, 'seconds': 4.0, 'retry': chatbot.LENGTH_RETRY}]}
+        page = AppTest.from_function(trace_page, args=(trace,), default_timeout=20).run()
+        self.assertFalse(page.exception)
+        details = list(page.dataframe[0].value['Detail'])
+        self.assertIn('reasoning tokens: 2000', details[0])
+        self.assertIn('retry: reasoning off after a length cut-off', details[1])
+
+
+def trace_page(trace):
+    import assistant_ui
+    assistant_ui.show_trace(trace)
 
 
 if __name__ == '__main__':
