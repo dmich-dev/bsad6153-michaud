@@ -19,3 +19,5 @@ Independent review caught that converting decimal prices for interactive numeric
 - **Hidden duplicates.** Batch-only copies and `~latest` aliases are now hidden by default, behind a checkbox. They were 129 of 793 entries and duplicated other listings.
 
 Tests were written first in `qa/m4_offline.py`. The code tour line numbers were refreshed the same day.
+
+**Usage log formatting (December 2).** At DJ's request, the assistant moved DJ's own usage-log sentences from the Notes section into the table columns, word for word. Nothing was added or reworded; only the connecting words between moved phrases ("An instance was", "and") were dropped. Every entry, time and rating in the usage log is DJ's.
