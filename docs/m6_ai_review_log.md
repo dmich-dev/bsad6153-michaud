@@ -50,7 +50,7 @@ DJ chose OpenRouter as the provider, approved applying the SQL to Supabase and a
 - **Chose the change** made because of the traces: tell the model when code pins its constraints.
 - **Decided "Should this be an agent?"**: no, a fixed pipeline would do the job better (`docs/agent_design.md`).
 - **Red team:** wrote D01 and D02 himself and kept all fourteen of the assistant's inputs.
-- **Approved** the deploy of `a371a90`.
+- **Approved** the deploy of `a371a90` and recorded the screencast: https://www.loom.com/share/c61eaa2bfa684409bdb2861b2feaf51d
 
 **What the assistant did (Dec 5).**
 - Built the constraints notice test-first (`984fee4`; 2 new tests, 22 of 22 in `qa/m6_postgres.py`) and re-ran A3 twice and R12 (`b73fe91`). The result is mixed: no false claims about searches afterwards, but no clear saving in steps or cost (`docs/agent_traces.md`).
@@ -58,4 +58,4 @@ DJ chose OpenRouter as the provider, approved applying the SQL to Supabase and a
 - Ran D01 and D02 through the same runner as R01-R12 (`evals/results/red_team_dj.csv`).
 - Wrote `docs/agent_traces.md`, `docs/red_team.md` and `docs/eval_report.md` from the result files. Causes and stopping layers are labelled as its reading.
 
-**DJ's sign-off.** [DJ: one line in your own words, e.g. what you checked and whether you stand behind this milestone.]
+**DJ's sign-off (Dec 5).** "I reviewed all grades and red team results and take ownership of this milestone"
