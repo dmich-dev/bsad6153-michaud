@@ -1,9 +1,11 @@
-# Milestone 6 | AI review log (in progress)
+# Milestone 6 | AI review log
 
 **Direct.** DJ asked the assistant to prepare every part of the coursework except recordings, his own judgments and anything marked No AI, without submitting anything. The assistant:
 - read the 7.2 assignment and rubric
 - revised the Milestone 1 agent idea to a shortlist-only task (see `docs/agent_design.md`)
 - built the agent, its tables, its role and the review screen
+
+**Plan step.** DJ did not ask the assistant for a plan before code. In his words: "I didn't really ask the agent for a plan i more so wrote a goal to opus 5.5 and gave it the parameters as to how i wanted the agent to run and what i wanted it to be able to do then iterated and tested from there."
 
 DJ chose OpenRouter as the provider, approved applying the SQL to Supabase and approved pushing and deploying. On Dec 1 he changed the model to Claude Haiku 5.5 after finding the first model too literal.
 
@@ -42,10 +44,18 @@ DJ chose OpenRouter as the provider, approved applying the SQL to Supabase and a
 - **900-token limit.** The per-call output limit was too low for a reasoning model, and every second-round run stopped there.
 - **Fixed timeout.** The client's 40-second timeout was reported as "provider unreachable" even though the server was up.
 
-**Still DJ's:**
-- run the agent tasks twice on the deployed provider and grade the golden questions himself
-- fill in the "DJ's judgment" column in `docs/agent_traces.md`
-- write "Should this be an agent?" in his own words
-- add two red-team inputs of his own and record the results on the live site
-- record the screencast
-- write his sign-off at the end of this log
+**What DJ did (Dec 5).**
+- **Graded** all 15 golden answers in both runs himself (`evals/results/m5.csv`, `evals/results/m6_golden.csv`). Accuracy 0.70 before, 0.833 now.
+- **Read the traces** and wrote the "DJ's judgment" column in `docs/agent_traces.md`. He questioned the agent re-checking routes the shortlist had already filtered.
+- **Chose the change** made because of the traces: tell the model when code pins its constraints.
+- **Decided "Should this be an agent?"**: no, a fixed pipeline would do the job better (`docs/agent_design.md`).
+- **Red team:** wrote D01 and D02 himself and kept all fourteen of the assistant's inputs.
+- **Approved** the deploy of `a371a90`.
+
+**What the assistant did (Dec 5).**
+- Built the constraints notice test-first (`984fee4`; 2 new tests, 22 of 22 in `qa/m6_postgres.py`) and re-ran A3 twice and R12 (`b73fe91`). The result is mixed: no false claims about searches afterwards, but no clear saving in steps or cost (`docs/agent_traces.md`).
+- Applied DJ's grades verbatim with `grading.py`, which refuses unknown grades, and computed the tables in `docs/eval_report.md` with `evals/summarize.py`.
+- Ran D01 and D02 through the same runner as R01-R12 (`evals/results/red_team_dj.csv`).
+- Wrote `docs/agent_traces.md`, `docs/red_team.md` and `docs/eval_report.md` from the result files. Causes and stopping layers are labelled as its reading.
+
+**DJ's sign-off.** [DJ: one line in your own words, e.g. what you checked and whether you stand behind this milestone.]

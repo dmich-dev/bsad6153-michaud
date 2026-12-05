@@ -1,6 +1,6 @@
 # Milestone 6 agent design
 
-> **DRAFT FOR DJ.** AIAS 3 (AI collaboration) applies to this documentation. The "Should this be an agent?" conclusion and the final wording are DJ's call. Rows marked **DJ's check** need his own judgment before submission.
+> **AIAS 3 (AI collaboration).** The assistant drafted the design notes and the permission proof; the "Should this be an agent?" conclusion below is DJ's (Dec 5).
 
 ## The task
 
@@ -20,9 +20,7 @@
 
 ## Should this be an agent?
 
-**DJ's check: keep, change or reverse this argument in your own words.**
-
-This sits close to the line. For most inputs a fixed pipeline would do the job: run `shortlist_models` with my constraints, then make one LLM call to write up the top three. The agent earns its loop only where the next step depends on the result. With zero rows, it should decline rather than write anything. If I need a sampled route, it has to check `get_provider_routes` for the candidates it found, and a candidate without a route sends it back to the list. If the top candidates are aliases of one canonical model, or have missing prices, it needs `lookup_models` before it can say something true. Those branches could also be hard-coded. I built the loop because those checks depend on what the shortlist returns. The evaluation tests whether that pays off: if the traces show the agent wasting steps or ignoring the branches, the fixed pipeline is the better design and I'll say so in `docs/eval_report.md`.
+Honestly, no. An agent is justified only when the next step depends on what it finds, and in my traces it rarely did. In 6 of 10 task runs the agent took the same fixed path: shortlist, then save. The two tasks that branched didn't need to. A2 checked provider routes after the shortlist had already filtered for them, and A3 retried searches that code kept pinning to the same constraints; run 8 spent 7 steps and 2.9 times the cost to reach the same decline as run 7. The loop also caused my failures: run 6 cited a model it had rejected, and A1 named different models on two runs of the same task. A fixed sequence would do the job better: run the shortlist in SQL, decline in code when nothing matches, look up routes in code when I require them, then make one LLM call to write up the top three. I built the loop for this milestone and capped it (8 steps, 60,000 tokens, $0.10, 120 seconds, 40 runs a day), but if I kept using this tool I'd replace it with that pipeline.
 
 ## Tables and role (Part B)
 
