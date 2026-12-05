@@ -2,7 +2,7 @@
 
 **Student:** David Michaud (DJ)
 **My decision:** Choose an AI model for coding or agent tasks, a decision I make daily.
-**Website:** Planned for Week 4.
+**Website:** [catalog.dmich.dev](https://catalog.dmich.dev/), the live Milestone 4 peer-review site on Railway.
 
 This repository is one complete AI system, built over eight weeks: a real API, synced on a schedule into a
 PostgreSQL database, shown on a public website, with a chatbot and an agent that answer and act from your
@@ -68,29 +68,70 @@ every command before you approve it, and keep auto-approve off.
 
 ## Secrets: where each one lives
 
-| Secret | On your computer | On Render (website) | In GitHub Actions (sync) |
+| Secret | On your computer | Hosted website | In GitHub Actions (sync) |
 |---|---|---|---|
 | `DATABASE_URL` | private SQL administrator connection for provisioning only | **never** | `catalog-production` environment secret: **dedicated sync writer only; never the owner** |
 | `APP_DATABASE_URL` (read-only) | `.env` | environment setting | no |
-| `AGENT_DATABASE_URL` | `.env` | environment setting | no |
-| LLM key, `APP_PASSWORD` | `.env` | environment setting | no |
+| `AGENT_DATABASE_URL` (`agent_writer`, Milestone 6) | `.env` | environment setting | no |
+| `LLM_API_KEY` (dedicated, chatbot only) | `.env` | environment setting | no |
+| `APP_PASSWORD` (owner sign-in, 12+ characters) | `.env` | environment setting | no |
 | Data API key | not needed by the sync | no | no; the OpenRouter catalog is fetched anonymously |
 
 `.env.example` lists the names only. If a secret ever leaks, revoke or rotate it first, then tell the instructor.
 
 ---
 
-## Deploying on Render (Week 4)
+## Milestone 4 website
 
-1. Claim your free domain through the GitHub Student Developer Pack.
-2. In Render, choose **New &gt; Blueprint**, pick this repository, and enter each secret when asked.
-   (`render.yaml` describes the service.) Or create a **Web Service** by hand with:
-   - Build command: `pip install -r requirements.txt`
-   - Start command: `streamlit run app/streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true`
-   - Environment variables: `PYTHON_VERSION=3.12.4`, `APP_DATABASE_URL`, and later your LLM key and `APP_PASSWORD`
-3. Under **Settings &gt; Custom Domains**, add your domain, then add the DNS records Render shows you at your
-   registrar. Ask your agent to explain each record before you add it. HTTPS turns on automatically.
-4. Free services sleep when idle and take about a minute to wake. Say so on your site.
+**Run locally:** In a project virtual environment, `python -m pip install -r requirements-app.txt`. Make only `APP_DATABASE_URL` available to the app using the private `app_reader` session-pooler URI; do not run it with the administrator or sync writer's environment. From the project root: `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`. The tested data source is the existing project database, not an embedded sample. The checked-in `db/supabase-root-2021.crt` is a public trust certificate, not a password.
+
+**Cache:** The planned cache lifetime is five minutes. The sync runs daily and the freshness target is 24 hours. A one-day cache could hide an entire successful update; querying the pooler on every widget interaction would repeat identical work. A five-minute cache bounds the normal visibility delay for a particular query after a committed update. The banner uses the most recent successful **sync**, not the time a visitor opened the page. See the code tour and direct database checks for the implementation.
+
+**Current host:** Railway (service `catalogue-preview`) serves one exact commit, deployed by SHA. Railway's auto-deploy watches only `requirements-app.txt` on `main`, so pushing a branch does not change the site. This PR's head, `ff41551`, was deployed on Dec 1, 2026. From then on the site runs the head of `milestone-6`, which contains every commit in this PR. The first visit after an idle period may take longer while the service starts. Host variables: `APP_DATABASE_URL` (reader, public views and review), `AGENT_DATABASE_URL` (`agent_writer`, Milestone 6), `LLM_API_KEY` (OpenRouter), `APP_PASSWORD` (sign-in), plus the non-secret `LLM_MODEL` and price variables. Never copy a general-purpose `.env`, the owner URL or the sync writer URI into the service. A green health endpoint checks that Streamlit started, not that the catalogue can reach its database. See [the live comparison](docs/app_verification.md#public-https-check-november-29-2026).
+
+**Domain and course scope:** `catalog.dmich.dev` is a subdomain; its CNAME points to the Railway service and its ownership TXT record verifies the domain. The parent domain and mail records are separate. The course prompt names Render and `main`; `render.yaml` remains available for that deployment path. This Railway PR deployment is not evidence of an approved hosting substitution or a deployment from `main`. See [review scope](docs/m4_release_scope.md) for attribution and display limits.
+
+## Milestone 5 chatbot
+
+**Who can use it:** only a signed-in owner or instructor. Signed-out visitors see the catalogue tables and a sign-in box, never the chat. Ask DJ privately for the password; it is never in this repository.
+
+**Provider:** OpenRouter (`https://openrouter.ai/api/v1`, OpenAI-compatible) with model `anthropic/claude-haiku-5.5`, listed at $0.10 input and $0.50 output per 1M tokens on Dec 1, 2026. It replaced `openai/gpt-4.1-mini` the same day because DJ found the first model too literal with vague requests. Set `LLM_API_KEY`, `LLM_MODEL=anthropic/claude-haiku-5.5`, `LLM_PRICE_IN_PER_M=0.10` and `LLM_PRICE_OUT_PER_M=0.50` in the host's environment settings; `LLM_BASE_URL` is needed only for a different OpenAI-compatible provider. Reasoning isn't requested explicitly, but this model reasons by default on OpenRouter, and its hidden reasoning counts toward the per-call output limit. The Dec 4 evaluation caught it using all 900 tokens of the old cap, so the cap is now 2,000 (`9bf4c6c`). If a final reply is still cut off at the cap, the app repeats that call once with reasoning turned off (OpenRouter's `reasoning.enabled=false`) and counts its cost in the trace. The key is read on the server only and never sent to the page.
+
+**Spending cap:** the key is a dedicated OpenRouter key used only by this site, on prepaid credit ($10 loaded), so spending stops when the credit runs out. Code limits bound each answer and session (below), and a provider "out of credit" response (HTTP 402) becomes a friendly message. DJ confirmed on Dec 5 that auto top-up is off. The key has its own $10 credit limit (checked through OpenRouter's key endpoint on Dec 4).
+
+**Tools:** five read-only tools in `app/chat_tools.py`, each a fixed parameterized query as `app_reader`. The model never writes SQL. See `docs/chatbot_rules.md` for the rules, the never list and what enforces each one.
+
+**Limits in code:** 2,000 tokens per response (hidden reasoning counts toward it; a final reply cut off at that limit is retried once with reasoning off, within the same cap and the 90 seconds), 20 questions per session, 1,000 characters per question, 5 tool rounds, 90 seconds per answer, 12,000 characters per tool result (cut by whole rows, and the model and the Sources line are told how many rows it saw), and friendly messages for rate limits and spending caps.
+
+**Run locally:** install `requirements-app.txt`, put the reader URL, `APP_PASSWORD` and the three `LLM_` values in your environment, then `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`.
+
+**Evaluate:** `python evals/run_evals.py --out evals/results/m5.csv`, grade every row by hand, then `python evals/summarize.py evals/results/m5.csv`. Offline tests: `python -I qa/m5_offline.py` (no keys or database needed).
+
+## Milestone 6 agent
+
+**Branch:** `milestone-6`.
+
+**What it does:** on the signed-in **Agent** tab, the **Run agent** button runs the shortlist agent. It proposes up to three models for your context, budget and route constraints. Each proposal is saved as **pending** with its evidence, and only a signed-in person can accept or reject it. See `docs/agent_design.md`.
+
+**Database:**
+- **Tables:** `agent_runs` and `agent_proposals` are in `db/schema.sql`.
+- **Roles:** the `agent_writer` role and the two `app_reader` review grants are in `db/roles.sql`.
+- **Existing database:** the live Milestone 5 database gets the same changes from `db/milestone6.sql`. Review it privately and apply it once as the administrator. Then set the `agent_writer` password in the SQL editor (never in a file) and put its Session pooler URI in the host's `AGENT_DATABASE_URL`.
+
+**Proof:** `python db/prove_m6_permissions.py` runs the four required denials and the two allowed actions, each rolled back, as the real roles.
+
+**Limits in code** (`AgentLimits` in `app/shortlist_agent.py`):
+- Per run: 8 model steps, 60,000 tokens, $0.10 at the configured price and 120 seconds.
+- 4 tool calls per step and one proposal per run.
+
+The run's constraints are pinned in code, so the model cannot change them. Cited record IDs must come from this run's tool results and exist in the database.
+
+**Evaluate:**
+- **Agent tasks:** `python evals/run_agent_tasks.py` runs each task in `evals/agent_tasks.csv` twice and writes `evals/results/m6.csv`.
+- **Golden questions:** `python evals/run_evals.py --out evals/results/m6_golden.csv`, then grade every answer by hand.
+- **Red team:** `python evals/run_red_team.py` runs the chat and agent inputs in `evals/red_team_inputs.csv`.
+
+**Tests:** `python -I qa/m6_postgres.py` uses a disposable local PostgreSQL 17 and a fake model. Set `PG_BIN` to a PostgreSQL 17 `bin` directory; it never touches Supabase.
 
 ---
 

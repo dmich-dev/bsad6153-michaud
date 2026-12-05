@@ -1,0 +1,11 @@
+# What the peer-review site shows
+
+The Milestone 1 ethics check explicitly left public display unresolved. The [models API reference](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties) documents the fields the app needs. The [OpenRouter Terms, section 12](https://openrouter.ai/terms) reserve rights in the service's materials, including data and compilations. I did not locate an explicit authorization in those two sources for this particular public comparison site. That is not a finding that every use is forbidden: it is a limit on the evidence we have. Attribution alone does not settle it.
+
+The live peer-review display is narrow: catalogue ID, provider/route name, supported filters, listed input/output token prices, advertised limits, the project's example cost, and its last successful sync time. No full payloads, model descriptions, logos, prompts, bills, credentials, personal usage logs, or employer details. The site credits OpenRouter, links to the source, and distinguishes listed prices from calculated estimates and benchmark results.
+
+The separate [OpenRouter Data API licence and citation guide](https://openrouter.ai/docs/cookbook/administration/data-api) expressly permits reuse of its published aggregate datasets under CC BY 4.0. It limits that licence to data returned through those endpoints. Our two views use `/api/v1/models` and per-model `/endpoints`, not the licensed rankings datasets; that licence does not resolve this project's release question.
+
+**Question prepared for the source owner, not sent:** “May a noncommercial student project display a filtered subset of model IDs, advertised limits, supported parameters, public base prices and sampled provider routes retrieved from your documented API? The site would link to OpenRouter, show when prices were checked, and would not redistribute raw downloads or use branding. Is a particular attribution or other restriction required?”
+
+This deployment serves the existing peer-review scope. No source-owner permission or applicable documented grant was independently verified. Do not treat the public deployment, attribution, or an instructor's hosting approval as that permission.

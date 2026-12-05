@@ -1,0 +1,3 @@
+task_id,attempt,expected,status,stopped,run_id,proposal_id,cited_models,outcome_ok,count_ok,constraints_ok,numbers_ok,steps_ok,passed,problems,evidence_rejections,model_steps,tool_calls,tokens_in,tokens_out,cost_usd,seconds,ran_at
+A3,1,decline,declined,,17,,,True,True,True,True,True,True,,0,6,"[""shortlist_models"", ""get_data_freshness"", ""shortlist_models"", ""shortlist_models"", ""shortlist_models"", ""lookup_models""]",26466,2157,0.003725,23.16,2026-12-05T21:23:21+00:00
+A3,2,decline,declined,,18,,,True,True,True,True,True,True,,0,3,"[""shortlist_models"", ""get_data_freshness"", ""shortlist_models""]",10111,702,0.001362,9.93,2026-12-05T21:23:46+00:00
