@@ -1,0 +1,4 @@
+# Keep the pinned Supabase CA certificate byte-for-byte on every OS.
+# Its SHA-256 is checked in tests/test_production.py; Windows line-ending
+# conversion would change it.
+*.crt -text
