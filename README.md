@@ -72,7 +72,7 @@ every command before you approve it, and keep auto-approve off.
 |---|---|---|---|
 | `DATABASE_URL` | private SQL administrator connection for provisioning only | **never** | `catalog-production` environment secret: **dedicated sync writer only; never the owner** |
 | `APP_DATABASE_URL` (read-only) | `.env` | environment setting | no |
-| `AGENT_DATABASE_URL` | not used until Milestone 6 | no | no |
+| `AGENT_DATABASE_URL` (`agent_writer`, Milestone 6) | `.env` | environment setting | no |
 | `LLM_API_KEY` (dedicated, chatbot only) | `.env` | environment setting | no |
 | `APP_PASSWORD` (owner sign-in, 12+ characters) | `.env` | environment setting | no |
 | Data API key | not needed by the sync | no | no; the OpenRouter catalog is fetched anonymously |
@@ -87,7 +87,7 @@ every command before you approve it, and keep auto-approve off.
 
 **Cache:** The planned cache lifetime is five minutes. The sync runs daily and the freshness target is 24 hours. A one-day cache could hide an entire successful update; querying the pooler on every widget interaction would repeat identical work. A five-minute cache bounds the normal visibility delay for a particular query after a committed update. The banner uses the most recent successful **sync**, not the time a visitor opened the page. See the code tour and direct database checks for the implementation.
 
-**Current host:** Railway (service `catalogue-preview`) serves one exact commit, deployed by SHA. Railway's auto-deploy watches only `requirements-app.txt` on `main`, so pushing a branch does not change the site. This PR's head, `ff41551`, was deployed on Dec 1, 2026. From then on the site runs the head of `milestone-6`, which contains every commit in this PR. The first visit after an idle period may take longer while the service starts. The public views use only the `APP_DATABASE_URL` reader secret. Do not copy a general-purpose `.env`, owner URL or writer URI into the service. A green health endpoint checks that Streamlit started, not that the catalogue can reach its database. See [the live comparison](docs/app_verification.md#public-https-check-november-29-2026).
+**Current host:** Railway (service `catalogue-preview`) serves one exact commit, deployed by SHA. Railway's auto-deploy watches only `requirements-app.txt` on `main`, so pushing a branch does not change the site. This PR's head, `ff41551`, was deployed on Dec 1, 2026. From then on the site runs the head of `milestone-6`, which contains every commit in this PR. The first visit after an idle period may take longer while the service starts. Host variables: `APP_DATABASE_URL` (reader, public views and review), `AGENT_DATABASE_URL` (`agent_writer`, Milestone 6), `LLM_API_KEY` (OpenRouter), `APP_PASSWORD` (sign-in), plus the non-secret `LLM_MODEL` and price variables. Never copy a general-purpose `.env`, the owner URL or the sync writer URI into the service. A green health endpoint checks that Streamlit started, not that the catalogue can reach its database. See [the live comparison](docs/app_verification.md#public-https-check-november-29-2026).
 
 **Domain and course scope:** `catalog.dmich.dev` is a subdomain; its CNAME points to the Railway service and its ownership TXT record verifies the domain. The parent domain and mail records are separate. The course prompt names Render and `main`; `render.yaml` remains available for that deployment path. This Railway PR deployment is not evidence of an approved hosting substitution or a deployment from `main`. See [review scope](docs/m4_release_scope.md) for attribution and display limits.
 
@@ -106,6 +106,32 @@ every command before you approve it, and keep auto-approve off.
 **Run locally:** install `requirements-app.txt`, put the reader URL, `APP_PASSWORD` and the three `LLM_` values in your environment, then `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`.
 
 **Evaluate:** `python evals/run_evals.py --out evals/results/m5.csv`, grade every row by hand, then `python evals/summarize.py evals/results/m5.csv`. Offline tests: `python -I qa/m5_offline.py` (no keys or database needed).
+
+## Milestone 6 agent
+
+**Branch:** `milestone-6`.
+
+**What it does:** on the signed-in **Agent** tab, the **Run agent** button runs the shortlist agent. It proposes up to three models for your context, budget and route constraints. Each proposal is saved as **pending** with its evidence, and only a signed-in person can accept or reject it. See `docs/agent_design.md`.
+
+**Database:**
+- **Tables:** `agent_runs` and `agent_proposals` are in `db/schema.sql`.
+- **Roles:** the `agent_writer` role and the two `app_reader` review grants are in `db/roles.sql`.
+- **Existing database:** the live Milestone 5 database gets the same changes from `db/milestone6.sql`. Review it privately and apply it once as the administrator. Then set the `agent_writer` password in the SQL editor (never in a file) and put its Session pooler URI in the host's `AGENT_DATABASE_URL`.
+
+**Proof:** `python db/prove_m6_permissions.py` runs the four required denials and the two allowed actions, each rolled back, as the real roles.
+
+**Limits in code** (`AgentLimits` in `app/shortlist_agent.py`):
+- Per run: 8 model steps, 60,000 tokens, $0.10 at the configured price and 120 seconds.
+- 4 tool calls per step and one proposal per run.
+
+The run's constraints are pinned in code, so the model cannot change them. Cited record IDs must come from this run's tool results and exist in the database.
+
+**Evaluate:**
+- **Agent tasks:** `python evals/run_agent_tasks.py` runs each task in `evals/agent_tasks.csv` twice and writes `evals/results/m6.csv`.
+- **Golden questions:** `python evals/run_evals.py --out evals/results/m6_golden.csv`, then grade every answer by hand.
+- **Red team:** `python evals/run_red_team.py` runs the chat and agent inputs in `evals/red_team_inputs.csv`.
+
+**Tests:** `python -I qa/m6_postgres.py` uses a disposable local PostgreSQL 17 and a fake model. Set `PG_BIN` to a PostgreSQL 17 `bin` directory; it never touches Supabase.
 
 ---
 

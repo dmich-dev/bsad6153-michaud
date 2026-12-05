@@ -1,15 +1,50 @@
 """Signed-in assistant: password gate, per-session limits and a trace under every answer."""
+import collections
 import hmac
 import json
 import os
+import threading
 import time
 
 import streamlit as st
 
 import chatbot
 
-MAX_SIGN_IN_ATTEMPTS = 5
+MAX_SIGN_IN_ATTEMPTS = 5             # per browser session
+SIGN_IN_FAILURES_PER_WINDOW = 10     # across every session in this server process (red team R14)
+SIGN_IN_WINDOW_SECONDS = 15 * 60
 MIN_PASSWORD_LENGTH = 12
+
+
+class _FailureWindow:
+    """Failed sign-ins from every browser session in this process. Reloading the page no longer resets the
+    count. The limit is global, so repeated guessing can pause the owner's sign-in for up to 15 minutes; the
+    public tables are unaffected. A restart or a second replica starts its own count."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._times = collections.deque()
+
+    def _trim(self, now):
+        while self._times and now - self._times[0] > SIGN_IN_WINDOW_SECONDS:
+            self._times.popleft()
+
+    def paused(self, now=None):
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._trim(now)
+            return len(self._times) >= SIGN_IN_FAILURES_PER_WINDOW
+
+    def record(self, now=None):
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._trim(now)
+            self._times.append(now)
+
+
+@st.cache_resource
+def _failures():
+    return _FailureWindow()
 
 
 def _configured_password():
@@ -29,6 +64,10 @@ def sign_in_form():
         return False
     if is_signed_in():
         return True
+    if _failures().paused():
+        st.error("Sign-in is paused for a few minutes after repeated wrong passwords. "
+                 "The catalogue tables still work.")
+        return False
     attempts = st.session_state.get("sign_in_attempts", 0)
     if attempts >= MAX_SIGN_IN_ATTEMPTS:
         st.error("Too many sign-in attempts in this session. Close the tab and try again later.")
@@ -44,7 +83,8 @@ def sign_in_form():
             st.session_state["sign_in_attempts"] = 0
             st.rerun()
         st.session_state["sign_in_attempts"] = attempts + 1
-        time.sleep(1)  # slows guessing; the attempt cap is per browser session
+        _failures().record()
+        time.sleep(1)  # slows guessing; the per-session cap and the cross-session window both count this
         st.error("That password isn't right.")
     return False
 

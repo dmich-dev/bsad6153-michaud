@@ -18,6 +18,7 @@ APP = Path(__file__).resolve().parent.parent / 'app'
 sys.path.insert(0, str(APP))
 import catalogue  # noqa: E402
 import chat_tools as tools  # noqa: E402
+import assistant_ui  # noqa: E402
 import chatbot  # noqa: E402
 
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -471,6 +472,7 @@ class Evals(unittest.TestCase):
 class Page(unittest.TestCase):
     def setUp(self):
         st.cache_data.clear()
+        st.cache_resource.clear()   # the cross-session sign-in failure window
         self.patches = [patch.object(catalogue, 'latest_sync', return_value=NOW),
                         patch.object(catalogue, 'shortlist', return_value=[])]
         for p in self.patches:
@@ -513,6 +515,23 @@ class Page(unittest.TestCase):
             self.assertFalse(page.chat_input)
             self.assertFalse(page.text_input, 'no more guesses in this session')
             self.assertTrue(any('Too many sign-in attempts' in e.value for e in page.error))
+
+    def test_wrong_passwords_from_new_sessions_pause_sign_in_for_everyone(self):
+        # Red team R14: the 5-attempt cap was per browser session, so reloading the page reset it.
+        # Failed attempts now also count across every session in the server process.
+        import time as clock
+        with self.env(), patch('assistant_ui.time.sleep'):
+            for _ in range(assistant_ui.SIGN_IN_FAILURES_PER_WINDOW // assistant_ui.MAX_SIGN_IN_ATTEMPTS):
+                page = view()   # a fresh browser session each time
+                for _ in range(assistant_ui.MAX_SIGN_IN_ATTEMPTS):
+                    page.text_input(key='sign_in_password').input('wrong-password-guess')
+                    page.button[0].click().run()
+            fresh = view()
+            self.assertFalse(fresh.exception)
+            self.assertFalse(fresh.text_input, 'no password box while sign-in is paused')
+            self.assertTrue(any('paused' in e.value for e in fresh.error))
+        later = clock.monotonic() + assistant_ui.SIGN_IN_WINDOW_SECONDS + 1
+        self.assertFalse(assistant_ui._failures().paused(now=later), 'the pause ends after the window')
 
     def test_right_password_opens_chat_and_answers_show_a_trace(self):
         canned = {'answer': 'Answer text.\n\nSources: catalogue_summary(topic="counts") returned 1 rows.',
