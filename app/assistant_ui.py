@@ -56,6 +56,14 @@ def sign_out_button(key="sign_out"):
         st.rerun()
 
 
+def _flat(row):
+    """One tool row as a flat table row: lists and dicts become JSON text so every cell displays."""
+    if not isinstance(row, dict):
+        row = {f"col {i + 1}": value for i, value in enumerate(row if isinstance(row, (list, tuple)) else [row])}
+    return {key: json.dumps(value, default=str) if isinstance(value, (list, dict)) else value
+            for key, value in row.items()}
+
+
 def show_trace(trace):
     with st.expander("How this answer was made (trace)"):
         fresh = trace.get("freshness") or {}
@@ -77,7 +85,7 @@ def show_trace(trace):
                     detail += f", retry: {step['retry']}"
                 if step.get("error"):
                     detail += f" ERROR: {step['error']}"
-                rows.append({"Step": f"Model turn {step['round']}", "Detail": detail, "Rows": None,
+                rows.append({"Step": f"Model turn {step['round']}", "Detail": detail, "Rows": "",
                              "Record IDs": "", "Tokens in/out": f"{step['tokens_in']}/{step['tokens_out']}",
                              "Seconds": step["seconds"]})
             else:
@@ -88,11 +96,17 @@ def show_trace(trace):
                 if step.get("error"):
                     detail += f" ERROR: {step['error']}"
                 rows.append({"Step": f"Tool: {step['name']}", "Detail": detail,
-                             "Rows": step.get("row_count"),
+                             "Rows": "" if step.get("row_count") is None else str(step["row_count"]),
                              "Record IDs": ", ".join(ids[:8]) + (f" +{len(ids) - 8}" if len(ids) > 8 else ""),
                              "Tokens in/out": "", "Seconds": step.get("seconds")})
         if rows:
             st.dataframe(rows, hide_index=True)
+        for step in trace.get("steps", []):
+            data = step.get("data")
+            if step["type"] == "tool" and data:
+                st.markdown(f"**What `{step['name']}` returned to the model** "
+                            f"({len(data)} row{'' if len(data) == 1 else 's'}; the answer must come from these)")
+                st.dataframe([_flat(row) for row in data[:50]], hide_index=True)
         missing = trace.get("ungrounded_numbers")
         if missing:
             st.warning("Grounding check: these numbers in the answer were not found in any tool result: "

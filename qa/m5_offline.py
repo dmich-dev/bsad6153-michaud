@@ -319,6 +319,7 @@ class Loop(unittest.TestCase):
         step = [s for s in result['trace']['steps'] if s['type'] == 'tool'][0]
         self.assertEqual((step['row_count'], step['rows_shown']), (50, kept))
         self.assertEqual(step['record_ids'], sent['record_ids'], 'the trace lists the records the model saw')
+        self.assertEqual(step['data'], sent['rows'], 'the trace keeps the rows the model saw, so a person can check them')
         self.assertIn(f'returned 50 rows, cut to the first {kept} for the model (route:0, route:1,', result['answer'])
         self.assertEqual(result['trace']['ungrounded_numbers'], ['49'], 'rows the model never saw ground nothing')
 
@@ -561,6 +562,28 @@ class Page(unittest.TestCase):
         page = AppTest.from_function(trace_page, args=(trace,), default_timeout=20).run()
         self.assertFalse(page.exception)
         self.assertIn('model saw the first 44 of 50 rows', page.dataframe[0].value['Detail'][0])
+
+
+    def test_trace_shows_the_rows_each_tool_returned(self):
+        trace = {'model': 'test-model', 'tokens_in': 10, 'tokens_out': 5, 'cost_usd': 0.0, 'seconds': 1.0,
+                 'tool_rounds': 1, 'length_retries': 0, 'stopped': None, 'ungrounded_numbers': [], 'freshness': {},
+                 'steps': [{'type': 'llm', 'round': 1, 'tokens_in': 5, 'tokens_out': 2, 'reasoning_tokens': 0,
+                            'finish_reason': 'tool_calls', 'tool_calls': 1, 'seconds': 0.5},
+                           {'type': 'tool', 'name': 'catalogue_summary', 'arguments': {'topic': 'counts'},
+                            'row_count': 1, 'record_ids': [], 'error': None, 'seconds': 0.2,
+                            'data': [{'catalog_ids': 823, 'tool_advertised_entries': 462, 'aliases': ['a', 'b']}]}]}
+        page = AppTest.from_function(trace_page, args=(trace,), default_timeout=20).run()
+        self.assertFalse(page.exception)
+        steps = page.dataframe[0].value
+        self.assertEqual(list(steps['Rows']), ['', '1'], 'model turns have no rows; no "None" cells')
+        returned = page.dataframe[1].value
+        self.assertEqual(int(returned['tool_advertised_entries'][0]), 462, 'the number in the answer is visible in the trace')
+        self.assertTrue(any('catalogue_summary' in m.value and 'returned to the model' in m.value for m in page.markdown))
+
+    def test_sources_line_says_1_row_not_1_rows(self):
+        footer = chatbot.sources_footer([{'type': 'tool', 'name': 'catalogue_summary', 'arguments': {'topic': 'counts'},
+                                          'row_count': 1, 'record_ids': [], 'error': None}])
+        self.assertIn('returned 1 row.', footer)
 
 
 def trace_page(trace):
