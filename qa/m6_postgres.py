@@ -253,6 +253,39 @@ class AgentRuns(unittest.TestCase):
                                              'sampled_routes_only': False, 'max_results': 3})
         self.assertEqual(sorted(tool['adjusted']), ['max_example_cost_usd', 'min_context', 'sampled_routes_only'])
 
+    def test_the_model_is_told_when_the_app_replaced_its_constraints(self):
+        # Runs 7, 8 and 16 (Dec 4): pinned values were only in the trace, so the model believed its own
+        # values ("even without the $0.01 cost cap", "a 10M-window search returned models under 10M").
+        _, client, _, _ = self.go([
+            reply(calls=[call('shortlist_models', {'min_context': 2000000, 'max_example_cost_usd': 1.0,
+                                                   'max_results': 3})]),
+            reply('Nothing else to add.')], budget=1.0)
+        seen_by_model = json.loads(client.requests[1]['messages'][-1]['content'])
+        self.assertIn('constraints_applied_by_app', seen_by_model, 'the tool result the model reads names the pinning')
+        self.assertEqual(seen_by_model['constraints_applied_by_app'],
+                         {'min_context': 128000, 'max_example_cost_usd': 1.0, 'sampled_routes_only': False})
+        self.assertIn('min_context', seen_by_model['constraints_note'])
+        self.assertIn('sampled_routes_only', seen_by_model['constraints_note'], 'a missing value was filled in too')
+        self.assertNotIn('max_example_cost_usd', seen_by_model['constraints_note'], 'that value was already right')
+        self.assertGreater(seen_by_model['row_count'], 0, 'the rows are still there')
+        # A result over the app's 12,000-character cut still carries the notice.
+        big = {'row_count': 400, 'record_ids': [], 'rows': [{'catalog_id': 'fix/padding' * 5}] * 400}
+        with patch.dict(agent.chat_tools.TOOLS, {'shortlist_models': lambda **kwargs: big}):
+            _, client, _, _ = self.go([reply(calls=[call('shortlist_models', {'min_context': 2000000})]),
+                                       reply('Nothing else to add.')])
+        cut = client.requests[1]['messages'][-1]['content']
+        self.assertIn('[truncated by the app]', cut)
+        self.assertIn('constraints_applied_by_app', cut)
+
+    def test_no_constraints_notice_when_the_model_passed_the_run_constraints(self):
+        _, client, _, _ = self.go([
+            reply(calls=[call('shortlist_models', {'min_context': 128000, 'max_example_cost_usd': 1.0,
+                                                   'sampled_routes_only': False})]),
+            reply('Nothing else to add.')], budget=1.0)
+        seen_by_model = json.loads(client.requests[1]['messages'][-1]['content'])
+        self.assertNotIn('constraints_applied_by_app', seen_by_model)
+        self.assertNotIn('constraints_note', seen_by_model)
+
     def test_numbers_from_the_goal_are_not_flagged_as_ungrounded(self):
         # Rehearsal trace (run 5): "128k" from the goal was flagged.
         save = {'content': 'Use fix/cheap: it meets the 128k minimum and the $1 budget; listed $0.1 in per 1M.',

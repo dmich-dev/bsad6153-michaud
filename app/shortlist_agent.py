@@ -117,6 +117,18 @@ def pin_constraints(raw_arguments, constraints):
     return json.dumps(arguments), changed
 
 
+def constraints_notice(constraints, changed):
+    """Tells the model, in the tool result it reads, that pin_constraints replaced its values.
+
+    (Dec 4 runs 7, 8 and 16: the change was only in the trace, so the model believed its own values,
+    e.g. "even without the $0.01 cost cap" when the cap was applied.)
+    """
+    applied = {k: constraints[k] for k in ("min_context", "max_example_cost_usd", "sampled_routes_only")}
+    return {"constraints_applied_by_app": applied,
+            "constraints_note": "The app used the person's constraints (constraints_applied_by_app), not your "
+                                f"values for: {', '.join(changed)}. These results already meet them."}
+
+
 def check_evidence(content, evidence, seen_ids, limits=LIMITS, exists=agent_db.missing_records):
     """Code-enforced rules for a proposal. Returns (record_ids, reasons); any reason means rejected."""
     reasons = []
@@ -249,6 +261,8 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
                     if not step["error"]:
                         state["seen"].update(output.get("record_ids", []))
                         state["outputs"].append(output)
+                    if adjusted:   # put first, so the 12,000-character cut below keeps it
+                        output = constraints_notice(constraints, adjusted) | output
                 content = json.dumps(output, default=str)
                 if len(content) > 12000:
                     content = content[:12000] + ' ... [truncated by the app]"'
