@@ -197,7 +197,9 @@ def sources_footer(tool_steps):
         ids = step["record_ids"]
         shown = ", ".join(ids[:5]) + (f", +{len(ids) - 5} more" if len(ids) > 5 else "")
         cut = f", cut to the first {step['rows_shown']} for the model" if "rows_shown" in step else ""
-        parts.append(f"{_call_label(step)} returned {step['row_count']} rows{cut}" + (f" ({shown})" if ids else ""))
+        count = step['row_count']
+        parts.append(f"{_call_label(step)} returned {count} row{'' if count == 1 else 's'}{cut}"
+                     + (f" ({shown})" if ids else ""))
     return "Sources: " + "; ".join(parts) + "."
 
 
@@ -421,6 +423,8 @@ def answer(question, history=(), *, client=None, provider=None, limits=LIMITS, n
                 step["error"] = "result too large for the app's limit"
             elif "rows_shown" in sent:   # the trace and the Sources line describe what the model was shown
                 step["rows_shown"], step["record_ids"] = sent["rows_shown"], sent["record_ids"]
+            if not step["error"] and isinstance(sent.get("rows"), list):
+                step["data"] = sent["rows"]   # the rows the model saw, so a person can check the answer against them
             if not step["error"]:
                 tool_outputs.append(sent)
                 tool_outputs.append(step["arguments"])   # a stated filter ("at least 400,000") is grounded
