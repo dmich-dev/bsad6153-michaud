@@ -72,8 +72,9 @@ every command before you approve it, and keep auto-approve off.
 |---|---|---|---|
 | `DATABASE_URL` | private SQL administrator connection for provisioning only | **never** | `catalog-production` environment secret: **dedicated sync writer only; never the owner** |
 | `APP_DATABASE_URL` (read-only) | `.env` | environment setting | no |
-| `AGENT_DATABASE_URL` | not used by this website | no | no |
-| LLM key, `APP_PASSWORD` | not used by this website | no | no |
+| `AGENT_DATABASE_URL` | not used until Milestone 6 | no | no |
+| `LLM_API_KEY` (dedicated, chatbot only) | `.env` | environment setting | no |
+| `APP_PASSWORD` (owner sign-in, 12+ characters) | `.env` | environment setting | no |
 | Data API key | not needed by the sync | no | no; the OpenRouter catalog is fetched anonymously |
 
 `.env.example` lists the names only. If a secret ever leaks, revoke or rotate it first, then tell the instructor.
@@ -89,6 +90,22 @@ every command before you approve it, and keep auto-approve off.
 **Current host:** Railway (service `catalogue-preview`) serves one exact commit, deployed by SHA. Railway's auto-deploy watches only `requirements-app.txt` on `main`, so pushing a branch does not change the site. This PR's head, `ff41551`, was deployed on Dec 1, 2026. From then on the site runs the head of `milestone-6`, which contains every commit in this PR. The first visit after an idle period may take longer while the service starts. The public views use only the `APP_DATABASE_URL` reader secret. Do not copy a general-purpose `.env`, owner URL or writer URI into the service. A green health endpoint checks that Streamlit started, not that the catalogue can reach its database. See [the live comparison](docs/app_verification.md#public-https-check-november-29-2026).
 
 **Domain and course scope:** `catalog.dmich.dev` is a subdomain; its CNAME points to the Railway service and its ownership TXT record verifies the domain. The parent domain and mail records are separate. The course prompt names Render and `main`; `render.yaml` remains available for that deployment path. This Railway PR deployment is not evidence of an approved hosting substitution or a deployment from `main`. See [review scope](docs/m4_release_scope.md) for attribution and display limits.
+
+## Milestone 5 chatbot
+
+**Who can use it:** only a signed-in owner or instructor. Signed-out visitors see the catalogue tables and a sign-in box, never the chat. Ask DJ privately for the password; it is never in this repository.
+
+**Provider:** OpenRouter (`https://openrouter.ai/api/v1`, OpenAI-compatible) with model `anthropic/claude-haiku-5.5`, listed at $0.10 input and $0.50 output per 1M tokens on Dec 1, 2026. It replaced `openai/gpt-4.1-mini` the same day because DJ found the first model too literal with vague requests. Set `LLM_API_KEY`, `LLM_MODEL=anthropic/claude-haiku-5.5`, `LLM_PRICE_IN_PER_M=0.10` and `LLM_PRICE_OUT_PER_M=0.50` in the host's environment settings; `LLM_BASE_URL` is needed only for a different OpenAI-compatible provider. Reasoning isn't requested explicitly, but this model reasons by default on OpenRouter, and its hidden reasoning counts toward the per-call output limit. The Dec 4 evaluation caught it using all 900 tokens of the old cap, so the cap is now 2,000 (`9bf4c6c`). If a final reply is still cut off at the cap, the app repeats that call once with reasoning turned off (OpenRouter's `reasoning.enabled=false`) and counts its cost in the trace. The key is read on the server only and never sent to the page.
+
+**Spending cap:** the key is a dedicated OpenRouter key used only by this site, on prepaid credit ($10 loaded), so spending stops when the credit runs out. Code limits bound each answer and session (below), and a provider "out of credit" response (HTTP 402) becomes a friendly message. DJ confirmed on Dec 5 that auto top-up is off. The key has its own $10 credit limit (checked through OpenRouter's key endpoint on Dec 4).
+
+**Tools:** five read-only tools in `app/chat_tools.py`, each a fixed parameterized query as `app_reader`. The model never writes SQL. See `docs/chatbot_rules.md` for the rules, the never list and what enforces each one.
+
+**Limits in code:** 2,000 tokens per response (hidden reasoning counts toward it; a final reply cut off at that limit is retried once with reasoning off, within the same cap and the 90 seconds), 20 questions per session, 1,000 characters per question, 5 tool rounds, 90 seconds per answer, 12,000 characters per tool result (cut by whole rows, and the model and the Sources line are told how many rows it saw), and friendly messages for rate limits and spending caps.
+
+**Run locally:** install `requirements-app.txt`, put the reader URL, `APP_PASSWORD` and the three `LLM_` values in your environment, then `python -m streamlit run app/streamlit_app.py --server.address 127.0.0.1`.
+
+**Evaluate:** `python evals/run_evals.py --out evals/results/m5.csv`, grade every row by hand, then `python evals/summarize.py evals/results/m5.csv`. Offline tests: `python -I qa/m5_offline.py` (no keys or database needed).
 
 ---
 

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 
+import assistant_ui
 import catalogue
 
 CACHE_SECONDS = 300
@@ -145,20 +146,29 @@ def freshness_banner(checked):
 st.set_page_config(page_title="Model catalogue", layout="wide")
 st.title("Model catalogue")
 st.caption("Compare advertised costs and limits for text models that support tools.")
-try:
-    freshness_banner(last_check())
-    show_routes(show_shortlist())
-except catalogue.CatalogueUnavailable:
-    st.warning("The catalogue is unavailable right now. Please try again in a few minutes.")
+catalogue_tab, assistant_tab = st.tabs(["Catalogue", "Ask the catalogue (sign-in)"])
 
-with st.expander("What do the columns mean?"):
-    st.markdown(GLOSSARY)
+with catalogue_tab:
+    try:
+        freshness_banner(last_check())
+        show_routes(show_shortlist())
+    except catalogue.CatalogueUnavailable:
+        st.warning("The catalogue is unavailable right now. Please try again in a few minutes.")
 
-with st.expander("About this catalogue"):
-    st.markdown(
-        "This student project uses public [OpenRouter model and provider metadata](https://openrouter.ai/models). "
-        "The catalogue is checked daily; a new check does not mean every model changed. "
-        "Provider coverage is a selected, recent sample. Listings are not coding benchmarks, "
-        "final bills or guarantees of availability. No prompts are sent. The first visit after an "
-        "idle period may take longer while the site starts."
-    )
+    with st.expander("What do the columns mean?"):
+        st.markdown(GLOSSARY)
+
+    with st.expander("About this catalogue"):
+        st.markdown(
+            "This student project uses public [OpenRouter model and provider metadata](https://openrouter.ai/models). "
+            "The catalogue is checked daily; a new check does not mean every model changed. "
+            "Provider coverage is a selected, recent sample. Listings are not coding benchmarks, "
+            "final bills or guarantees of availability. Browsing the tables sends nothing to an AI "
+            "provider; only the owner's signed-in assistant does. The first visit after an "
+            "idle period may take longer while the site starts."
+        )
+
+with assistant_tab:
+    if assistant_ui.sign_in_form():
+        assistant_ui.sign_out_button()
+        assistant_ui.render_chat()
