@@ -160,7 +160,10 @@ def _tool_summary(steps):
 
 def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_note="", *,
         client=None, provider=None, limits=LIMITS, db=agent_db, on_step=None, now=None):
-    """Run the agent once. Returns a summary dict. Raises GoalRejected or chatbot.ChatRefused (safe messages)."""
+    """Run the agent once. Returns a summary dict. Raises GoalRejected or chatbot.ChatRefused (safe messages).
+
+    Any other error after the run row exists closes the row as failed, then reaches the caller unchanged.
+    """
     goal, constraints = make_goal(min_context, max_example_cost_usd, sampled_routes_only, task_note)
     provider = provider or chatbot.Provider.from_env()
     if client is None:
@@ -175,9 +178,26 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
     except db.AgentDatabaseUnavailable:
         raise chatbot.ChatRefused("agent_db", "The agent's database connection isn't available.") from None
 
+    state = {"steps": [], "tokens_in": 0, "tokens_out": 0, "seen": set(), "outputs": []}
+    try:
+        return _run_steps(run_id, goal, constraints, state, client, provider, limits, db, on_step, now)
+    except BaseException as error:   # BaseException too: Streamlit stops or reruns a page with one
+        # Left alone, the row would stay 'running' and count toward max_runs_per_day (defense review, Dec 5).
+        # The class name only, never the error text, which can hold driver details.
+        state["steps"].append({"type": "finish", "status": "failed",
+                               "stopped": f"interrupted by {type(error).__name__}"})
+        try:
+            db.finish_run(run_id, "failed", state["steps"], state["tokens_in"], state["tokens_out"],
+                          provider.cost(state["tokens_in"], state["tokens_out"]))
+        except db.AgentDatabaseUnavailable:
+            pass   # the database may be what failed; the caller still gets the original error
+        raise
+
+
+def _run_steps(run_id, goal, constraints, state, client, provider, limits, db, on_step, now):
+    """The loop for one agent_runs row. run() closes the row as failed if anything here raises."""
     started = time.monotonic()
     now = now or datetime.now(timezone.utc)
-    state = {"steps": [], "tokens_in": 0, "tokens_out": 0, "seen": set(), "outputs": []}
     result = {"run_id": run_id, "goal": goal, "status": None, "proposal_id": None, "final_text": "",
               "stopped": None}
 
@@ -191,8 +211,9 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
 
     messages: list[Any] = [{"role": "system", "content": SYSTEM_PROMPT.format(goal=goal, today=now.date().isoformat())},
                            {"role": "user", "content": "Start the run."}]
-    log({"type": "start", "goal": goal, "constraints": constraints, "limits": limits.__dict__})
     try:
+        # Inside the try: the start step's database write can fail too (defense review, Dec 5).
+        log({"type": "start", "goal": goal, "constraints": constraints, "limits": limits.__dict__})
         for step_number in range(1, limits.max_steps + 1):
             cost = provider.cost(state["tokens_in"], state["tokens_out"])
             if time.monotonic() - started > limits.max_seconds:

@@ -21,6 +21,7 @@ import httpx2 as httpx  # noqa: E402  (the httpx package this openai version use
 import openai  # noqa: E402
 from pg_local import LocalPostgres  # noqa: E402
 import streamlit as st  # noqa: E402
+from streamlit.runtime.scriptrunner_utils.exceptions import StopException  # noqa: E402
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 APP_FILE = QA.parent / 'app' / 'streamlit_app.py'
@@ -352,6 +353,45 @@ class AgentRuns(unittest.TestCase):
         self.assertEqual((result['status'], stored[0]), ('stopped', 'stopped'))
         self.assertTrue(result['stopped'].startswith('time limit'), result['stopped'])
         self.assertIn('timeout', [s.get('kind') for s in result['steps'] if s['type'] == 'provider_error'])
+
+    def test_a_database_failure_on_the_first_step_still_closes_the_run_row(self):
+        # Defense review (Dec 5): the start step's record_progress ran before the try, so this error escaped
+        # run() and the row stayed 'running' for good, counting toward the 40-runs-a-day cap.
+        before = admin('SELECT coalesce(max(run_id), 0) FROM public.agent_runs')[0][0]
+        real, writes, client = agent_db.record_progress, [], FakeClient([reply('Nothing qualifies.')])
+
+        def first_write_fails(*args):
+            writes.append(args)
+            if len(writes) == 1:
+                raise agent_db.AgentDatabaseUnavailable()
+            return real(*args)
+        with patch.object(agent_db, 'record_progress', side_effect=first_write_fails):
+            try:
+                result = agent.run(128000, 1.0, False, '', client=client, provider=PROVIDER)
+            except agent_db.AgentDatabaseUnavailable:
+                result = {'status': 'escaped run()', 'stopped': None}
+        rows = admin('SELECT status, finished_at IS NOT NULL FROM public.agent_runs WHERE run_id > %s', (before,))
+        self.assertEqual(rows, [('failed', True)], 'the run row is closed, so it no longer counts as running')
+        self.assertEqual((result['status'], result['stopped']), ('failed', 'agent database unavailable'))
+        self.assertEqual(client.requests, [], 'no model call once the database failed')
+
+    def test_any_other_error_closes_the_run_row_as_failed_and_still_reaches_the_caller(self):
+        # A bug in a tool, or Streamlit stopping the script mid-run (a BaseException), left the row 'running'.
+        def broken_tool(**kwargs):
+            raise RuntimeError('synthetic bug in a tool')
+
+        def page_stopped(step):
+            raise StopException()
+        for error, tools, on_step in ((RuntimeError, {'shortlist_models': broken_tool}, None),
+                                      (StopException, {}, page_stopped)):
+            with self.subTest(error=error.__name__):
+                before = admin('SELECT coalesce(max(run_id), 0) FROM public.agent_runs')[0][0]
+                client = FakeClient([reply(calls=[call('shortlist_models', {})])])
+                with patch.dict(agent.chat_tools.TOOLS, tools), self.assertRaises(error):
+                    agent.run(128000, 1.0, False, '', client=client, provider=PROVIDER, on_step=on_step)
+                rows = admin("SELECT status, finished_at IS NOT NULL, steps->-1->>'stopped' FROM public.agent_runs "
+                             "WHERE run_id > %s", (before,))
+                self.assertEqual(rows, [('failed', True, f'interrupted by {error.__name__}')])
 
     def test_goal_inputs_are_validated_before_any_run_exists(self):
         before = admin('SELECT count(*) FROM public.agent_runs')[0][0]
