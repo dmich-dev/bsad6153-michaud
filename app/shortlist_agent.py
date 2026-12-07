@@ -255,18 +255,21 @@ def run(min_context, max_example_cost_usd=None, sampled_routes_only=False, task_
                         raw, adjusted = pin_constraints(raw, constraints)
                     step, output = chatbot._run_tool(name, raw)
                     step["step"] = step_number
-                    if adjusted:
+                    if adjusted:   # put first, so the cut below keeps it
                         step["adjusted"] = adjusted
+                        output = constraints_notice(constraints, adjusted) | output
+                    # The chatbot's cut: whole rows only (valid JSON), and app_note, rows_shown and record_ids
+                    # describe only the rows the model is shown.
+                    output = chatbot.fit_for_model(output, chatbot.LIMITS.max_tool_result_chars)[1]
+                    if not step["error"] and "error" in output:
+                        step["error"] = "result too large for the app's limit"
+                    elif "rows_shown" in output:
+                        step["rows_shown"], step["record_ids"] = output["rows_shown"], output["record_ids"]
                     log(step)
                     if not step["error"]:
-                        state["seen"].update(output.get("record_ids", []))
+                        state["seen"].update(output.get("record_ids", []))   # only rows the model saw can be cited
                         state["outputs"].append(output)
-                    if adjusted:   # put first, so the 12,000-character cut below keeps it
-                        output = constraints_notice(constraints, adjusted) | output
-                content = json.dumps(output, default=str)
-                if len(content) > 12000:
-                    content = content[:12000] + ' ... [truncated by the app]"'
-                messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(output, default=str)})
             if result["proposal_id"]:
                 break
         else:

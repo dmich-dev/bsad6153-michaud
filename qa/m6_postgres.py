@@ -268,14 +268,44 @@ class AgentRuns(unittest.TestCase):
         self.assertIn('sampled_routes_only', seen_by_model['constraints_note'], 'a missing value was filled in too')
         self.assertNotIn('max_example_cost_usd', seen_by_model['constraints_note'], 'that value was already right')
         self.assertGreater(seen_by_model['row_count'], 0, 'the rows are still there')
-        # A result over the app's 12,000-character cut still carries the notice.
+        # A result over the app's 12,000-character limit is cut by whole rows and still carries the notice.
         big = {'row_count': 400, 'record_ids': [], 'rows': [{'catalog_id': 'fix/padding' * 5}] * 400}
         with patch.dict(agent.chat_tools.TOOLS, {'shortlist_models': lambda **kwargs: big}):
             _, client, _, _ = self.go([reply(calls=[call('shortlist_models', {'min_context': 2000000})]),
                                        reply('Nothing else to add.')])
         cut = client.requests[1]['messages'][-1]['content']
-        self.assertIn('[truncated by the app]', cut)
+        self.assertNotIn('[truncated by the app]', cut[-40:], 'no mid-row slice')
         self.assertIn('constraints_applied_by_app', cut)
+
+    def test_long_tool_results_are_cut_by_whole_rows_and_only_rows_the_model_saw_can_be_cited(self):
+        # Defense review (Dec 5): the agent sliced the JSON at 12,000 characters, mid-row, while the seen set
+        # took every returned row, so a proposal could cite a real record the model was never shown.
+        rows = [{'catalog_id': 'fix/m%02d' % i, 'pad': 'x' * 300} for i in range(59)]
+        rows.append({'catalog_id': 'fix/cheap', 'pad': 'x' * 300})   # a real record, in the last row only
+        big = {'row_count': 60, 'record_ids': ['model:' + r['catalog_id'] for r in rows], 'rows': rows}
+        save = {'content': 'Use fix/cheap: it is the last row of the shortlist and meets the 128k minimum.',
+                'evidence': {'record_ids': ['model:fix/cheap']}}
+        with patch.dict(agent.chat_tools.TOOLS, {'shortlist_models': lambda **kwargs: big}):
+            result, client, _, _ = self.go([reply(calls=[call('shortlist_models', {'min_context': 128000})]),
+                                            reply(calls=[call('save_proposal', save)]),
+                                            reply('Nothing else to add.')])
+        content = client.requests[1]['messages'][-1]['content']
+        try:
+            sent = json.loads(content)
+        except ValueError:
+            self.fail('the tool result sent to the model is not valid JSON; it ends: ' + content[-60:])
+        self.assertLessEqual(len(content), chatbot.LIMITS.max_tool_result_chars)
+        shown = sent['rows_shown']
+        self.assertEqual((sent['rows_total'], len(sent['rows'])), (60, shown))
+        self.assertIn(f'first {shown} of the 60 rows', sent['app_note'], 'the model is told rows were left out')
+        self.assertIn('constraints_applied_by_app', sent, 'the notice survives the cut')
+        self.assertEqual(sent['record_ids'], ['model:fix/m%02d' % i for i in range(shown)])
+        tool = next(s for s in result['steps'] if s['type'] == 'tool')
+        self.assertEqual((tool['row_count'], tool['rows_shown']), (60, shown), 'the trace says what the model saw')
+        check = next(s for s in result['steps'] if s['type'] == 'evidence_check')
+        self.assertEqual(check['result'], 'rejected', 'fix/cheap exists, but the model never saw its row')
+        self.assertIn('no tool returned in this run: model:fix/cheap', check['reasons'][0])
+        self.assertIsNone(result['proposal_id'])
 
     def test_no_constraints_notice_when_the_model_passed_the_run_constraints(self):
         _, client, _, _ = self.go([
