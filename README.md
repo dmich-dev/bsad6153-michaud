@@ -123,8 +123,9 @@ every command before you approve it, and keep auto-approve off.
 **Limits in code** (`AgentLimits` in `app/shortlist_agent.py`):
 - Per run: 8 model steps, 60,000 tokens, $0.10 at the configured price and 120 seconds.
 - 4 tool calls per step and one proposal per run.
+- 12,000 characters per tool result, cut by whole rows as in the chatbot (`fit_for_model`), and the model is told how many rows it saw.
 
-The run's constraints are pinned in code, so the model cannot change them. Cited record IDs must come from this run's tool results and exist in the database.
+The run's constraints are pinned in code, so the model cannot change them. Cited record IDs must come from the tool rows the model was shown in this run and exist in the database. A run that hits an error is closed as `failed`, so it does not stay `running`.
 
 **Evaluate:**
 - **Agent tasks:** `python evals/run_agent_tasks.py` runs each task in `evals/agent_tasks.csv` twice and writes `evals/results/m6.csv`.
